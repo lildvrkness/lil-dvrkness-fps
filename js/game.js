@@ -159,7 +159,8 @@ for(const side of [-1,1]){
   const slit=new THREE.Mesh(new THREE.BoxGeometry(.012,.025,.29),gunGlow);slit.position.set(side*.122,.035,-.2);weapon.add(slit);
 }
 const muzzle=new THREE.PointLight(0xc36aff,0,5);muzzle.position.set(0,.02,-.78);weapon.add(muzzle);
-const muzzleFlash=new THREE.Mesh(new THREE.SphereGeometry(.105,10,8),new THREE.MeshBasicMaterial({color:0xf1d6ff}));muzzleFlash.position.copy(muzzle.position);muzzleFlash.visible=false;weapon.add(muzzleFlash);
+const muzzleFlash=new THREE.Mesh(new THREE.SphereGeometry(.105,10,8),new THREE.MeshBasicMaterial({color:0xc77aff,transparent:true,opacity:.96,blending:THREE.AdditiveBlending,depthWrite:false}));muzzleFlash.position.set(0,.02,-.86);muzzleFlash.scale.set(.82,.82,1.75);muzzleFlash.visible=false;weapon.add(muzzleFlash);
+const muzzleCore=new THREE.Mesh(new THREE.SphereGeometry(.045,8,8),new THREE.MeshBasicMaterial({color:0xf2dcff,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));muzzleCore.position.set(0,.02,-.91);muzzleCore.visible=false;weapon.add(muzzleCore);
 
 // First-person arm: dark sleeve, cuff and gloved hand wrapped around the grip.
 const sleeveMat=new THREE.MeshStandardMaterial({color:0x09080e,metalness:.28,roughness:.78});
@@ -183,7 +184,8 @@ const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.031,.105,4,8),gloveMat);
 thumb.rotation.z=-.48;thumb.position.set(-.105,-.225,-.005);weapon.add(thumb);
 const thumbPad=new THREE.Mesh(new THREE.SphereGeometry(.034,8,7),gloveTrimMat);
 thumbPad.position.set(-.13,-.185,-.015);weapon.add(thumbPad);
-let recoilKick=0, weaponBob=0;
+let recoilKick=0, weaponBob=0, reloadAnim=0;
+const RELOAD_DURATION=1.35;
 
 function makeEnemy(x,z){
   const group=new THREE.Group();
@@ -262,19 +264,25 @@ function endGame(){
 }
 function reload(){
   if(reloadTimer>0||ammo===12||reserve<=0||!started||paused||gameOver)return;
-  reloadTimer=1.15;sfx('reload');showMessage('RELOADING');
+  reloadTimer=RELOAD_DURATION;reloadAnim=RELOAD_DURATION;sfx('reload');showMessage('RELOADING');
 }
 function shoot(){
   if(!audioCtx)initAudio();sfx('shot');
   if(!controls.isLocked||shootCooldown>0||reloadTimer>0||gameOver)return;
   if(ammo<=0){showMessage('EMPTY // PRESS R');return;}
   ammo--;shootCooldown=.22;updateHud();
-  muzzleFlash.visible=true;muzzle.intensity=8;weapon.position.z=-.64;
-  setTimeout(()=>{muzzleFlash.visible=false;muzzle.intensity=0;},65);
+  muzzleFlash.visible=true;muzzleCore.visible=true;muzzle.intensity=8;weapon.position.z=-.68;
+  setTimeout(()=>{muzzleFlash.visible=false;muzzleCore.visible=false;muzzle.intensity=0;},65);
   raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
   const targets=[];
   for(const e of enemies)if(!e.dead)e.group.traverse(o=>{if(o.isMesh)targets.push(o);});
   const hits=raycaster.intersectObjects(targets,false);
+  // Brief violet energy tracer from the barrel to the aim point (or into the Void).
+  const muzzleWorld=new THREE.Vector3();weapon.localToWorld(muzzleWorld.set(0,.02,-.91));
+  const aimEnd=hits.length?hits[0].point.clone():camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(28));
+  const tracerGeo=new THREE.BufferGeometry().setFromPoints([muzzleWorld,aimEnd]);
+  const tracerMat=new THREE.LineBasicMaterial({color:0xd9a0ff,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false});
+  const tracer=new THREE.Line(tracerGeo,tracerMat);scene.add(tracer);effects.push({obj:tracer,life:.105,fade:true});
   if(hits.length){
     const obj=hits[0].object;
     const enemy=enemies.find(e=>{let found=false;e.group.traverse(o=>{if(o===obj)found=true;});return found;});
@@ -326,16 +334,22 @@ window.addEventListener('resize',()=>{
 function update(dt){
   if(!controls.isLocked||gameOver)return;
   shootCooldown=Math.max(0,shootCooldown-dt);
-  if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){const n=Math.min(12-ammo,reserve);ammo+=n;reserve-=n;updateHud();showMessage('LOADED');}}
+  if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){reloadTimer=0;const n=Math.min(12-ammo,reserve);ammo+=n;reserve-=n;updateHud();showMessage('LOADED');}}
+  reloadAnim=Math.max(0,reloadAnim-dt);
+  const reloadPhase=1-reloadAnim/RELOAD_DURATION;
+  const reloadPose=Math.sin(Math.PI*THREE.MathUtils.clamp(reloadPhase,0,1));
   if(messageTimer>0){messageTimer-=dt;if(messageTimer<=0)$('message').style.opacity=0;}
   recoilKick=Math.max(0,recoilKick-dt*1.15);
   const movingInput=!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD);
   weaponBob+=dt*(movingInput?9:2);
   weapon.position.x=THREE.MathUtils.lerp(weapon.position.x,.34+(movingInput?Math.sin(weaponBob)*.012:0),dt*8);
-  weapon.position.y=THREE.MathUtils.lerp(weapon.position.y,-.29+(movingInput?Math.abs(Math.cos(weaponBob))*.012:0),dt*8);
-  weapon.position.z=THREE.MathUtils.lerp(weapon.position.z,-.58-recoilKick,dt*16);
-  weapon.rotation.x=THREE.MathUtils.lerp(weapon.rotation.x,recoilKick*.8,dt*14);
+  weapon.position.y=THREE.MathUtils.lerp(weapon.position.y,-.29+(movingInput?Math.abs(Math.cos(weaponBob))*.012:0)-reloadPose*.105,dt*10);
+  weapon.position.z=THREE.MathUtils.lerp(weapon.position.z,-.58-recoilKick+reloadPose*.075,dt*16);
+  weapon.rotation.x=THREE.MathUtils.lerp(weapon.rotation.x,recoilKick*.8+reloadPose*.28,dt*12);
+  weapon.rotation.z=THREE.MathUtils.lerp(weapon.rotation.z,-reloadPose*.3,dt*12);
+  weapon.rotation.y=THREE.MathUtils.lerp(weapon.rotation.y,reloadPose*.055,dt*12);
   chamber.rotation.y+=dt*1.6;
+  chamberShell.rotation.z+=dt*(reloadPose>0?9:0);
   // First-person movement with gentle acceleration and gravity.
   const speed=(keys.ShiftLeft||keys.ShiftRight)?10:6.5; // Movement tuning intentionally unchanged for this visual pass.
   direction.set(0,0,0);
