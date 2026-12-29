@@ -142,19 +142,19 @@ function sfx(name){
 
 const weapon = new THREE.Group(); camera.add(weapon); weapon.position.set(.34,-.29,-.58);
 const gunMat=new THREE.MeshStandardMaterial({color:0x100d17,metalness:.88,roughness:.24});
-const edgeMat=new THREE.MeshStandardMaterial({color:0x30213d,metalness:.8,roughness:.3});
+const gunTrimMat=new THREE.MeshStandardMaterial({color:0x30213d,metalness:.8,roughness:.3});
 const gunGlow=new THREE.MeshStandardMaterial({color:0x9f36e8,emissive:0x6810a8,emissiveIntensity:2.1,metalness:.35,roughness:.24});
 const body=new THREE.Mesh(new THREE.BoxGeometry(.23,.18,.58),gunMat);body.position.z=-.08;weapon.add(body);
-const upper=new THREE.Mesh(new THREE.BoxGeometry(.19,.07,.49),edgeMat);upper.position.set(0,.105,-.12);weapon.add(upper);
+const upper=new THREE.Mesh(new THREE.BoxGeometry(.19,.07,.49),gunTrimMat);upper.position.set(0,.105,-.12);weapon.add(upper);
 const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.052,.065,.48,16),gunMat);barrel.rotation.x=Math.PI/2;barrel.position.set(0,.025,-.52);weapon.add(barrel);
 const muzzleRing=new THREE.Mesh(new THREE.TorusGeometry(.058,.012,7,20),gunGlow);muzzleRing.position.set(0,.025,-.765);muzzleRing.rotation.x=Math.PI/2;weapon.add(muzzleRing);
 const grip=new THREE.Mesh(new THREE.BoxGeometry(.135,.28,.19),gunMat);grip.position.set(0,-.19,.07);grip.rotation.x=-.18;weapon.add(grip);
-const gripPlate=new THREE.Mesh(new THREE.BoxGeometry(.142,.13,.025),edgeMat);gripPlate.position.set(0,-.2,.17);weapon.add(gripPlate);
+const gripPlate=new THREE.Mesh(new THREE.BoxGeometry(.142,.13,.025),gunTrimMat);gripPlate.position.set(0,-.2,.17);weapon.add(gripPlate);
 const rail=new THREE.Mesh(new THREE.BoxGeometry(.055,.025,.4),gunGlow);rail.position.set(0,.15,-.1);weapon.add(rail);
 const chamber=new THREE.Mesh(new THREE.SphereGeometry(.095,16,12),gunGlow);chamber.position.set(0,.035,-.19);weapon.add(chamber);
-const chamberShell=new THREE.Mesh(new THREE.TorusGeometry(.12,.018,8,24),edgeMat);chamberShell.position.copy(chamber.position);chamberShell.rotation.x=Math.PI/2;weapon.add(chamberShell);
+const chamberShell=new THREE.Mesh(new THREE.TorusGeometry(.12,.018,8,24),gunTrimMat);chamberShell.position.copy(chamber.position);chamberShell.rotation.x=Math.PI/2;weapon.add(chamberShell);
 for(const side of [-1,1]){
-  const fin=new THREE.Mesh(new THREE.BoxGeometry(.035,.13,.24),edgeMat);fin.position.set(side*.13,.015,-.16);fin.rotation.z=side*.16;weapon.add(fin);
+  const fin=new THREE.Mesh(new THREE.BoxGeometry(.035,.13,.24),gunTrimMat);fin.position.set(side*.13,.015,-.16);fin.rotation.z=side*.16;weapon.add(fin);
   const slit=new THREE.Mesh(new THREE.BoxGeometry(.012,.025,.29),gunGlow);slit.position.set(side*.122,.035,-.2);weapon.add(slit);
 }
 const muzzle=new THREE.PointLight(0xc36aff,0,5);muzzle.position.set(0,.02,-.78);weapon.add(muzzle);
