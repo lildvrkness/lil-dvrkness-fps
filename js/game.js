@@ -27,6 +27,7 @@ const keys = {};
 let started = false, paused = false, gameOver = false;
 let health = 100, ammo = 12, reserve = 60, wave = 1, score = 0;
 let shootCooldown = 0, reloadTimer = 0, spawnTimer = 0, messageTimer = 0;
+let isFiring = false;
 const enemies = [], effects = [], obstacles = [];
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
@@ -185,7 +186,8 @@ thumb.rotation.z=-.48;thumb.position.set(-.105,-.225,-.005);weapon.add(thumb);
 const thumbPad=new THREE.Mesh(new THREE.SphereGeometry(.034,8,7),gloveTrimMat);
 thumbPad.position.set(-.13,-.185,-.015);weapon.add(thumbPad);
 let recoilKick=0, weaponBob=0, reloadAnim=0;
-const RELOAD_DURATION=1.35;
+const RELOAD_DURATION=.95;
+const FIRE_INTERVAL=.105; // Automatic fire: approximately 9.5 shots per second.
 
 function makeEnemy(x,z){
   const group=new THREE.Group();
@@ -234,7 +236,7 @@ function makeEnemy(x,z){
     group.add(w);wisps.push(w);
   }
   group.position.set(x,0,z);scene.add(group);
-  const enemy={group,hp:5,speed:.85+Math.random()*.2,attack:1.2+Math.random(),phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,rib,headPivot,arms,eyeLights,wisps,shroud};
+  const enemy={group,hp:100,speed:.85+Math.random()*.2,attack:1.2+Math.random(),phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,rib,headPivot,arms,eyeLights,wisps,shroud};
   enemies.push(enemy);return enemy;
 }
 function spawnWave(){
@@ -264,13 +266,15 @@ function endGame(){
 }
 function reload(){
   if(reloadTimer>0||ammo===12||reserve<=0||!started||paused||gameOver)return;
+  isFiring=false;
   reloadTimer=RELOAD_DURATION;reloadAnim=RELOAD_DURATION;sfx('reload');showMessage('RELOADING');
 }
 function shoot(){
-  if(!audioCtx)initAudio();sfx('shot');
   if(!controls.isLocked||shootCooldown>0||reloadTimer>0||gameOver)return;
-  if(ammo<=0){showMessage('EMPTY // PRESS R');return;}
-  ammo--;shootCooldown=.22;updateHud();
+  if(ammo<=0){isFiring=false;showMessage('EMPTY // PRESS R');return;}
+  if(!audioCtx)initAudio();
+  sfx('shot');
+  ammo--;shootCooldown=FIRE_INTERVAL;updateHud();
   muzzleFlash.visible=true;muzzleCore.visible=true;muzzle.intensity=8;weapon.position.z=-.68;
   setTimeout(()=>{muzzleFlash.visible=false;muzzleCore.visible=false;muzzle.intensity=0;},65);
   raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
@@ -280,13 +284,28 @@ function shoot(){
   // Brief violet energy tracer from the barrel to the aim point (or into the Void).
   const muzzleWorld=new THREE.Vector3();weapon.localToWorld(muzzleWorld.set(0,.02,-.91));
   const aimEnd=hits.length?hits[0].point.clone():camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(28));
-  const tracerGeo=new THREE.BufferGeometry().setFromPoints([muzzleWorld,aimEnd]);
-  const tracerMat=new THREE.LineBasicMaterial({color:0xd9a0ff,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false});
-  const tracer=new THREE.Line(tracerGeo,tracerMat);scene.add(tracer);effects.push({obj:tracer,life:.105,fade:true});
+  const boltVector=aimEnd.clone().sub(muzzleWorld);
+  const boltLength=boltVector.length();
+  if(boltLength>.05){
+    const bolt=new THREE.Mesh(
+      new THREE.CylinderGeometry(.026,.018,boltLength,8,1,true),
+      new THREE.MeshBasicMaterial({color:0xd9a0ff,transparent:true,opacity:.98,blending:THREE.AdditiveBlending,depthWrite:false})
+    );
+    bolt.position.copy(muzzleWorld).add(aimEnd).multiplyScalar(.5);
+    bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),boltVector.normalize());
+    scene.add(bolt);effects.push({obj:bolt,life:.12,fade:true});
+  }
   if(hits.length){
     const obj=hits[0].object;
-    const enemy=enemies.find(e=>{let found=false;e.group.traverse(o=>{if(o===obj)found=true;});return found;});
-    if(enemy){enemy.hp--;sfx('hit');enemy.group.scale.multiplyScalar(.96);$('hitmarker').style.opacity=1;setTimeout(()=>$('hitmarker').style.opacity=0,100);
+    const enemy=enemies.find(e=>{let node=obj;while(node&&node!==e.group){if(node===e.group)return true;node=node.parent;}return node===e.group;});
+    if(enemy){
+      let isHeadshot=false;
+      let node=obj;
+      while(node&&node!==enemy.group){if(node===enemy.headPivot){isHeadshot=true;break;}node=node.parent;}
+      const damage=isHeadshot?70:30;
+      enemy.hp-=damage;sfx('hit');enemy.group.scale.multiplyScalar(isHeadshot?.975:.99);
+      $('hitmarker').style.opacity=1;setTimeout(()=>$('hitmarker').style.opacity=0,100);
+      if(isHeadshot)showMessage('HEADSHOT // VOID IMPACT');
       if(enemy.hp<=0){
         enemy.dead=true;score+=100;sfx('banish');showMessage(`VOID ENTITY BANISHED // ${score} PTS`);
         const center=enemy.group.position.clone();center.y+=1.3;
@@ -321,9 +340,12 @@ document.addEventListener('keydown',e=>{
   if(e.code==='Escape'&&started&&!gameOver&&controls.isLocked){controls.unlock();}
 });
 document.addEventListener('keyup',e=>keys[e.code]=false);
-document.addEventListener('mousedown',e=>{if(e.button===0)shoot();});
+document.addEventListener('mousedown',e=>{if(e.button===0&&controls.isLocked){isFiring=true;shoot();}});
+document.addEventListener('mouseup',e=>{if(e.button===0)isFiring=false;});
+window.addEventListener('blur',()=>{isFiring=false;});
 controls.addEventListener('lock',()=>{paused=false;$('pause-screen').classList.add('hidden');});
 controls.addEventListener('unlock',()=>{
+  isFiring=false;
   if(started&&!gameOver){paused=true;$('pause-screen').classList.remove('hidden');}
 });
 window.addEventListener('resize',()=>{
@@ -334,6 +356,7 @@ window.addEventListener('resize',()=>{
 function update(dt){
   if(!controls.isLocked||gameOver)return;
   shootCooldown=Math.max(0,shootCooldown-dt);
+  if(isFiring&&shootCooldown<=0&&reloadTimer<=0)shoot();
   if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){reloadTimer=0;const n=Math.min(12-ammo,reserve);ammo+=n;reserve-=n;updateHud();showMessage('LOADED');}}
   reloadAnim=Math.max(0,reloadAnim-dt);
   const reloadPhase=1-reloadAnim/RELOAD_DURATION;
