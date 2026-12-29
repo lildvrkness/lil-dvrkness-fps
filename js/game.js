@@ -8,6 +8,7 @@ scene.fog = new THREE.FogExp2(0x10071c, 0.035);
 
 const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.1, 180);
 camera.position.set(0, 1.7, 8);
+scene.add(camera); // Required: the camera's child weapon must be in the scene graph to render.
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
@@ -159,6 +160,29 @@ for(const side of [-1,1]){
 }
 const muzzle=new THREE.PointLight(0xc36aff,0,5);muzzle.position.set(0,.02,-.78);weapon.add(muzzle);
 const muzzleFlash=new THREE.Mesh(new THREE.SphereGeometry(.105,10,8),new THREE.MeshBasicMaterial({color:0xf1d6ff}));muzzleFlash.position.copy(muzzle.position);muzzleFlash.visible=false;weapon.add(muzzleFlash);
+
+// First-person arm: dark sleeve, cuff and gloved hand wrapped around the grip.
+const sleeveMat=new THREE.MeshStandardMaterial({color:0x09080e,metalness:.28,roughness:.78});
+const gloveMat=new THREE.MeshStandardMaterial({color:0x17121e,metalness:.42,roughness:.48});
+const gloveTrimMat=new THREE.MeshStandardMaterial({color:0x39234b,metalness:.72,roughness:.34});
+const forearm=new THREE.Mesh(new THREE.CapsuleGeometry(.105,.43,5,10),sleeveMat);
+forearm.rotation.x=-.12;forearm.position.set(-.015,-.355,.34);weapon.add(forearm);
+const cuff=new THREE.Mesh(new THREE.CylinderGeometry(.115,.12,.105,12),gloveTrimMat);
+cuff.rotation.x=Math.PI/2;cuff.position.set(-.015,-.335,.125);weapon.add(cuff);
+const palm=new THREE.Mesh(new THREE.BoxGeometry(.19,.205,.115),gloveMat);
+palm.position.set(-.012,-.235,.075);palm.rotation.x=-.12;weapon.add(palm);
+// Four curled fingers cross the front of the pistol grip.
+for(let i=0;i<4;i++){
+  const finger=new THREE.Mesh(new THREE.CapsuleGeometry(.026,.075,3,7),gloveMat);
+  finger.rotation.z=Math.PI/2;finger.position.set(.012,-.145-i*.043,-.018);weapon.add(finger);
+  const knuckle=new THREE.Mesh(new THREE.SphereGeometry(.031,8,7),gloveTrimMat);
+  knuckle.position.set(-.035,-.145-i*.043,-.019);weapon.add(knuckle);
+}
+// Thumb closes around the opposite side of the grip.
+const thumb=new THREE.Mesh(new THREE.CapsuleGeometry(.031,.105,4,8),gloveMat);
+thumb.rotation.z=-.48;thumb.position.set(-.105,-.225,-.005);weapon.add(thumb);
+const thumbPad=new THREE.Mesh(new THREE.SphereGeometry(.034,8,7),gloveTrimMat);
+thumbPad.position.set(-.13,-.185,-.015);weapon.add(thumbPad);
 let recoilKick=0, weaponBob=0;
 
 function makeEnemy(x,z){
