@@ -10,14 +10,15 @@ const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.1, 18
 camera.position.set(0, 1.7, 8);
 scene.add(camera); // Required: the camera's child weapon must be in the scene graph to render.
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+// Cap internal resolution: high-DPI displays can otherwise render several million unnecessary pixels.
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Static architecture uses baked-looking ambient/emissive detail instead of costly real-time shadows.
+renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.28;
 $('game').prepend(renderer.domElement);
 
 // Lightweight HUD overlays are created here so the existing HTML does not need editing.
@@ -53,17 +54,41 @@ const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
 const arenaRadius = 46;
 
-scene.add(new THREE.HemisphereLight(0x9c70c7, 0x100714, 1.15));
-const ambient = new THREE.AmbientLight(0x5b2c82, 0.32); scene.add(ambient);
-const moon = new THREE.DirectionalLight(0xc9a5ff, 1.4);
-moon.position.set(-12, 24, 8); moon.castShadow = true; moon.shadow.mapSize.set(1024,1024); scene.add(moon);
-const purpleLight = new THREE.PointLight(0x8c22ff, 95, 48); purpleLight.position.set(0,8,0); scene.add(purpleLight);
-const sideLight1 = new THREE.PointLight(0x4e0a9a, 65, 28); sideLight1.position.set(-20,4,-15); scene.add(sideLight1);
-const sideLight2 = new THREE.PointLight(0x7c1bcb, 65, 28); sideLight2.position.set(20,4,15); scene.add(sideLight2);
+scene.add(new THREE.HemisphereLight(0xb99bd8, 0x100714, 1.45));
+const ambient = new THREE.AmbientLight(0x70438f, 0.48); scene.add(ambient);
+const moon = new THREE.DirectionalLight(0xd8c5ff, 1.05);
+moon.position.set(-12, 24, 8); scene.add(moon);
+// Keep only the two large atmospheric lights; small architectural accents are emissive materials.
+const purpleLight = new THREE.PointLight(0x8c22ff, 72, 48); purpleLight.position.set(0,8,0); scene.add(purpleLight);
 
+// Procedural, shared surface maps keep the world textured without downloading image assets.
+function makeStoneTexture(){
+  const c=document.createElement('canvas');c.width=512;c.height=512;
+  const ctx=c.getContext('2d');ctx.fillStyle='#211b29';ctx.fillRect(0,0,512,512);
+  const rows=8,cols=6,bh=512/rows,bw=512/cols;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const offset=(y%2)*-bw*.5, px=x*bw+offset;
+    const shade=25+Math.floor(Math.random()*17);
+    ctx.fillStyle=`rgb(${shade},${shade-3},${shade+8})`;
+    ctx.fillRect(px+2,y*bh+2,bw-4,bh-4);
+    ctx.strokeStyle='rgba(3,2,8,.72)';ctx.lineWidth=4;ctx.strokeRect(px+2,y*bh+2,bw-4,bh-4);
+    ctx.strokeStyle='rgba(151,119,170,.10)';ctx.lineWidth=1;ctx.strokeRect(px+5,y*bh+5,bw-10,bh-10);
+  }
+  for(let i=0;i<9500;i++){const v=Math.random();ctx.fillStyle=v>.5?'rgba(190,165,205,.075)':'rgba(0,0,0,.12)';ctx.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2);}
+  // Fine hairline fractures add age without creating extra scene objects.
+  for(let i=0;i<26;i++){let x=Math.random()*512,y=Math.random()*512;ctx.beginPath();ctx.moveTo(x,y);for(let j=0;j<4;j++){x+=(Math.random()-.5)*25;y+=8+Math.random()*17;ctx.lineTo(x,y);}ctx.strokeStyle='rgba(5,2,12,.55)';ctx.lineWidth=1.2;ctx.stroke();}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+}
+function makeFloorTexture(){
+  const c=document.createElement('canvas');c.width=512;c.height=512;const ctx=c.getContext('2d');ctx.fillStyle='#17121e';ctx.fillRect(0,0,512,512);
+  const size=128;for(let y=0;y<4;y++)for(let x=0;x<4;x++){const n=20+Math.floor(Math.random()*10);ctx.fillStyle=`rgb(${n},${n-2},${n+9})`;ctx.fillRect(x*size+3,y*size+3,size-6,size-6);ctx.strokeStyle='rgba(2,1,6,.9)';ctx.lineWidth=5;ctx.strokeRect(x*size+3,y*size+3,size-6,size-6);}
+  for(let i=0;i<7000;i++){ctx.fillStyle=Math.random()>.5?'rgba(180,145,205,.06)':'rgba(0,0,0,.13)';ctx.fillRect(Math.random()*512,Math.random()*512,1,1);}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.repeat.set(3,3);t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+}
+const stoneTexture=makeStoneTexture(), floorTexture=makeFloorTexture();
 // THE VOID: fractured obsidian floor, ritual rings and floating monoliths.
-const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 160), new THREE.MeshStandardMaterial({color:0x090611, roughness:.82, metalness:.38, emissive:0x090311}));
-floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 96), new THREE.MeshStandardMaterial({map:floorTexture,color:0xaaa0b5,roughness:.9,metalness:.18,emissive:0x08040e}));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
 const outerRim = new THREE.Mesh(new THREE.TorusGeometry(43,.22,10,220), new THREE.MeshStandardMaterial({color:0x241033,metalness:.8,roughness:.3,emissive:0x260b40}));
 outerRim.rotation.x=Math.PI/2; outerRim.position.y=.08; scene.add(outerRim);
 
@@ -92,9 +117,9 @@ for(let i=0;i<26;i++){
 
 // THE CATHEDRAL OF THE LOST
 // A walkable gothic perimeter surrounds the courtyard while keeping the central rift open.
-const stoneMat = new THREE.MeshStandardMaterial({color:0x17121f,roughness:.88,metalness:.16});
-const stoneDarkMat = new THREE.MeshStandardMaterial({color:0x0c0913,roughness:.94,metalness:.12});
-const stoneEdgeMat = new THREE.MeshStandardMaterial({color:0x292033,roughness:.78,metalness:.24});
+const stoneMat = new THREE.MeshStandardMaterial({map:stoneTexture,bumpMap:stoneTexture,bumpScale:.055,color:0xb9aabe,roughness:.94,metalness:.08});
+const stoneDarkMat = new THREE.MeshStandardMaterial({map:stoneTexture,bumpMap:stoneTexture,bumpScale:.035,color:0x756a80,roughness:.97,metalness:.06});
+const stoneEdgeMat = new THREE.MeshStandardMaterial({map:stoneTexture,bumpMap:stoneTexture,bumpScale:.045,color:0xb3a2bc,roughness:.86,metalness:.12});
 const violetSeamMat = new THREE.MeshBasicMaterial({color:0x7f2bc0,transparent:true,opacity:.72});
 const glassMats = [
   new THREE.MeshStandardMaterial({color:0x34105a,emissive:0x6410a0,emissiveIntensity:1.25,transparent:true,opacity:.82,roughness:.2,metalness:.25}),
@@ -133,8 +158,6 @@ for(let i=0;i<wallCount;i++){
   if(i%4===1){
     const glass=new THREE.Mesh(new THREE.BoxGeometry(1.25,4.8,.16),glassMats[(i/4|0)%glassMats.length]);
     glass.position.set(x,7.1,z);glass.rotation.y=tangentRotation;scene.add(glass);
-    const glow=new THREE.PointLight(0x8d35d2,3.4,8);
-    glow.position.set(Math.cos(a)*32.9,7.2,Math.sin(a)*32.9);scene.add(glow);
     const mullion=makeStoneBlock(.13,5.2,.28,stoneEdgeMat,x,7.1,z,tangentRotation);
     const crossbar=makeStoneBlock(1.35,.13,.28,stoneEdgeMat,x,7.15,z,tangentRotation);
   }
@@ -168,7 +191,6 @@ for(let g=0;g<gateAngles.length;g++){
   }
   const keystone=new THREE.Mesh(new THREE.OctahedronGeometry(.55,0),new THREE.MeshStandardMaterial({color:0x48205e,emissive:0x7626aa,emissiveIntensity:1.4,metalness:.5,roughness:.3}));
   keystone.position.set(0,13.05,0);group.add(keystone);
-  const gateLight=new THREE.PointLight(0x8e2bd3,10,17);gateLight.position.set(0,6,2);group.add(gateLight);
 
   // Side-hall walls run outward from each gate, leaving a broad central walking lane.
   const hallGroup=new THREE.Group();
@@ -180,8 +202,6 @@ for(let g=0;g<gateAngles.length;g++){
     hallWall.position.set(side*4.55,4.4,4.8);hallWall.castShadow=true;hallWall.receiveShadow=true;hallGroup.add(hallWall);
     const hallButtress=new THREE.Mesh(new THREE.BoxGeometry(1.45,9.8,1.5),stoneDarkMat);
     hallButtress.position.set(side*4.55,4.9,8.7);hallButtress.castShadow=true;hallGroup.add(hallButtress);
-    const hallLight=new THREE.PointLight(0x63209b,3.5,9);
-    hallLight.position.set(side*3.7,5.4,5.2);hallGroup.add(hallLight);
     const wx=Math.cos(a)*39.2 + side*(-Math.sin(a))*4.55;
     const wz=Math.sin(a)*39.2 + side*Math.cos(a)*4.55;
     obstacles.push({x:wx,z:wz,r:1.35});
@@ -263,11 +283,10 @@ for(let i=0;i<16;i++){
   candle.position.set(Math.cos(a)*r,.26,Math.sin(a)*r);scene.add(candle);
   const flame=new THREE.Mesh(new THREE.SphereGeometry(.075,8,8),new THREE.MeshBasicMaterial({color:0xc58aff}));
   flame.position.set(candle.position.x,.58,candle.position.z);scene.add(flame);
-  const light=new THREE.PointLight(0x8b3bc4,1.1,4);light.position.copy(flame.position);scene.add(light);
 }
 
 // Floating dust / violet motes.
-const moteCount=850, motePositions=new Float32Array(moteCount*3), moteSizes=new Float32Array(moteCount);
+const moteCount=320, motePositions=new Float32Array(moteCount*3), moteSizes=new Float32Array(moteCount);
 for(let i=0;i<moteCount;i++){motePositions[i*3]=(Math.random()-.5)*75;motePositions[i*3+1]=Math.random()*13;motePositions[i*3+2]=(Math.random()-.5)*75;moteSizes[i]=Math.random();}
 const moteGeo=new THREE.BufferGeometry();moteGeo.setAttribute('position',new THREE.BufferAttribute(motePositions,3));
 const moteMat=new THREE.PointsMaterial({color:0xc184ff,size:.09,transparent:true,opacity:.68,depthWrite:false,blending:THREE.AdditiveBlending});
@@ -568,7 +587,7 @@ controls.addEventListener('unlock',()=>{
 });
 window.addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
 });
 
 function update(dt){
@@ -670,8 +689,8 @@ function update(dt){
   purpleLight.intensity=95+Math.sin(clock.elapsedTime*.62)*8;
   moteMat.opacity=.61+Math.sin(clock.elapsedTime*.7)*.07;
   // Ambient motes drift slowly.
-  const pos=motes.geometry.attributes.position;
-  for(let i=0;i<moteCount;i++){let y=pos.getY(i)+dt*(.08+moteSizes[i]*.12);if(y>14)y=-1;pos.setY(i,y);}
+  const pos=motes.geometry.attributes.position, arr=pos.array;
+  for(let i=0;i<moteCount;i++){const j=i*3+1;arr[j]+=dt*(.08+moteSizes[i]*.12);if(arr[j]>14)arr[j]=-1;}
   pos.needsUpdate=true;
   for(let i=effects.length-1;i>=0;i--){
     const fx=effects[i];fx.life-=dt;
