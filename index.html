@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#08040f">
+  <title>LIL DVRKNESS // THE VOID</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game">
+    <div id="vignette"></div>
+    <div id="hud" class="hidden">
+      <div class="hud-top">
+        <div class="brand">LIL <span>DVRKNESS</span><small>THE VOID // SURVIVAL TEST</small></div>
+        <div class="wave-box">WAVE <b id="wave">1</b></div>
+      </div>
+      <div class="hud-bottom">
+        <div class="stat health"><span>VITALS</span><b id="health">100</b><div class="bar"><i id="healthbar"></i></div></div>
+        <div class="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+        <div class="stat ammo"><span>VOID ROUNDS</span><b><strong id="ammo">12</strong><small> / <span id="reserve">60</span></small></b><em id="weapon-label">VIOLET-9 // HAND CANNON</em></div>
+      </div>
+      <div id="hitmarker">✕</div>
+      <div id="message"></div>
+      <div id="hurt-flash"></div>
+    </div>
+
+    <section id="start-screen" class="screen">
+      <div class="eyebrow">A DVRK SOUND EXPERIENCE</div>
+      <h1>LIL <span>DVRKNESS</span></h1>
+      <div class="subtitle">THE VOID</div>
+      <p class="intro">Something is moving in the dark.<br>Stay alive. The Void is hungry.</p>
+      <button id="start-button">ENTER THE VOID</button>
+      <div class="instructions">
+        <span><b>W A S D</b> MOVE</span><span><b>MOUSE</b> AIM</span><span><b>CLICK</b> FIRE</span><span><b>R</b> RELOAD</span>
+      </div>
+      <p class="footnote">DESKTOP EXPERIENCE // HEADPHONES RECOMMENDED</p>
+    </section>
+
+    <section id="pause-screen" class="screen hidden">
+      <div class="eyebrow">THE VOID IS WAITING</div>
+      <h2>PAUSED</h2>
+      <p>Take a breath. It won't.</p>
+      <button id="resume-button">RETURN TO THE VOID</button>
+      <button id="restart-button" class="secondary">RESTART RUN</button>
+    </section>
+
+    <section id="gameover-screen" class="screen hidden">
+      <div class="eyebrow">SIGNAL LOST</div>
+      <h2>CONSUMED</h2>
+      <p>You survived until wave <b id="final-wave">1</b>.</p>
+      <button id="again-button">RISE AGAIN</button>
+    </section>
+
+    <div id="loading">INITIALIZING THE VOID<span>...</span></div>
+  </div>
+  <script type="module" src="./js/game.js"></script>
+</body>
+</html>
