@@ -77,8 +77,41 @@ function makeStoneTexture(){
   }
   for(let i=0;i<9500;i++){const v=Math.random();ctx.fillStyle=v>.5?'rgba(190,165,205,.075)':'rgba(0,0,0,.12)';ctx.fillRect(Math.random()*512,Math.random()*512,1+Math.random()*2,1+Math.random()*2);}
   // Fine hairline fractures add age without creating extra scene objects.
-  // Decorative orbiting shards removed: they added visual noise and draw calls without gameplay value.
+  for(let i=0;i<26;i++){
+    let x=Math.random()*512,y=Math.random()*512;
+    ctx.beginPath();ctx.moveTo(x,y);
+    for(let j=0;j<4;j++){x+=(Math.random()-.5)*25;y+=8+Math.random()*17;ctx.lineTo(x,y);}
+    ctx.strokeStyle='rgba(5,2,12,.55)';ctx.lineWidth=1.2;ctx.stroke();
+  }
+  const texture=new THREE.CanvasTexture(c);
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
 
+// Build the shared texture before creating any materials that use it.
+const stoneTexture=makeStoneTexture();
+
+// Restore the courtyard floor, ritual rings, and central Void opening.
+const floor=new THREE.Mesh(
+  new THREE.CircleGeometry(48,96),
+  new THREE.MeshStandardMaterial({color:0x17121e,roughness:.92,metalness:.16,emissive:0x08040e})
+);
+floor.rotation.x=-Math.PI/2;scene.add(floor);
+const outerRim=new THREE.Mesh(new THREE.TorusGeometry(43,.18,8,160),new THREE.MeshBasicMaterial({color:0x42105f,transparent:true,opacity:.72}));
+outerRim.rotation.x=Math.PI/2;outerRim.position.y=.08;scene.add(outerRim);
+const runeMat=new THREE.MeshBasicMaterial({color:0x8f36d2,transparent:true,opacity:.55});
+for(const r of [7.5,13,20,28]){
+  for(let seg=0;seg<4;seg++){
+    const arc=new THREE.Mesh(new THREE.TorusGeometry(r,.025,4,48,Math.PI*.34),runeMat);
+    arc.rotation.x=-Math.PI/2;arc.rotation.z=seg*Math.PI/2+.08;arc.position.y=.055+seg*.002;scene.add(arc);
+  }
+}
+const rift=new THREE.Mesh(new THREE.CircleGeometry(4.7,64),new THREE.MeshBasicMaterial({color:0x020106}));
+rift.rotation.x=-Math.PI/2;rift.position.y=.075;scene.add(rift);
+const riftGlow=new THREE.PointLight(0x8b20e8,34,18);
+riftGlow.position.set(0,1.1,0);scene.add(riftGlow);
 
 // THE CATHEDRAL OF THE LOST
 // A walkable gothic perimeter surrounds the courtyard while keeping the central rift open.
