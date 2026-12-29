@@ -51,7 +51,7 @@ let isFiring = false;
 const enemies = [], effects = [], obstacles = [];
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
-const arenaRadius = 34;
+const arenaRadius = 46;
 
 scene.add(new THREE.HemisphereLight(0x9c70c7, 0x100714, 1.15));
 const ambient = new THREE.AmbientLight(0x5b2c82, 0.32); scene.add(ambient);
@@ -62,9 +62,9 @@ const sideLight1 = new THREE.PointLight(0x4e0a9a, 65, 28); sideLight1.position.s
 const sideLight2 = new THREE.PointLight(0x7c1bcb, 65, 28); sideLight2.position.set(20,4,15); scene.add(sideLight2);
 
 // THE VOID: fractured obsidian floor, ritual rings and floating monoliths.
-const floor = new THREE.Mesh(new THREE.CircleGeometry(39, 128), new THREE.MeshStandardMaterial({color:0x090611, roughness:.82, metalness:.38, emissive:0x090311}));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 160), new THREE.MeshStandardMaterial({color:0x090611, roughness:.82, metalness:.38, emissive:0x090311}));
 floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
-const outerRim = new THREE.Mesh(new THREE.TorusGeometry(35,.22,10,180), new THREE.MeshStandardMaterial({color:0x241033,metalness:.8,roughness:.3,emissive:0x260b40}));
+const outerRim = new THREE.Mesh(new THREE.TorusGeometry(43,.22,10,220), new THREE.MeshStandardMaterial({color:0x241033,metalness:.8,roughness:.3,emissive:0x260b40}));
 outerRim.rotation.x=Math.PI/2; outerRim.position.y=.08; scene.add(outerRim);
 
 // Broken concentric runes, deliberately interrupted to feel ancient rather than like a grid.
@@ -90,28 +90,180 @@ for(let i=0;i<26;i++){
   shard.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3);scene.add(shard);
 }
 
-// Tall, irregular obsidian monoliths around the playable perimeter.
-const pillarMat = new THREE.MeshStandardMaterial({color:0x100b18,roughness:.48,metalness:.62,emissive:0x160922});
-const edgeMat = new THREE.MeshBasicMaterial({color:0x8e39c9});
-for(let i=0;i<18;i++){
-  const a=i/18*Math.PI*2, r=27+Math.sin(i*4.2)*1.2;
-  const h=6+Math.random()*7;
-  const p=new THREE.Mesh(new THREE.CylinderGeometry(.45+Math.random()*.35,1.05, h,5,1),pillarMat);
-  p.position.set(Math.cos(a)*r,h/2-.2,Math.sin(a)*r);
-  p.rotation.z=(Math.random()-.5)*.12;p.rotation.x=(Math.random()-.5)*.12;
-  p.castShadow=true;p.receiveShadow=true;scene.add(p);
-  const seam=new THREE.Mesh(new THREE.BoxGeometry(.055,h*.78,.06),edgeMat);
-  seam.position.set(.45,0,0);p.add(seam);
-  obstacles.push({x:p.position.x,z:p.position.z,r:1.35});
+// THE CATHEDRAL OF THE LOST
+// A walkable gothic perimeter surrounds the courtyard while keeping the central rift open.
+const stoneMat = new THREE.MeshStandardMaterial({color:0x17121f,roughness:.88,metalness:.16});
+const stoneDarkMat = new THREE.MeshStandardMaterial({color:0x0c0913,roughness:.94,metalness:.12});
+const stoneEdgeMat = new THREE.MeshStandardMaterial({color:0x292033,roughness:.78,metalness:.24});
+const violetSeamMat = new THREE.MeshBasicMaterial({color:0x7f2bc0,transparent:true,opacity:.72});
+const glassMats = [
+  new THREE.MeshStandardMaterial({color:0x34105a,emissive:0x6410a0,emissiveIntensity:1.25,transparent:true,opacity:.82,roughness:.2,metalness:.25}),
+  new THREE.MeshStandardMaterial({color:0x17234a,emissive:0x242c86,emissiveIntensity:.95,transparent:true,opacity:.8,roughness:.2,metalness:.2}),
+  new THREE.MeshStandardMaterial({color:0x4b174f,emissive:0x8d247c,emissiveIntensity:.85,transparent:true,opacity:.78,roughness:.2,metalness:.2})
+];
+const wallRadius = 34.2;
+const wallHeight = 13.5;
+const wallCount = 56;
+const gateAngles = [0,Math.PI/2,Math.PI,Math.PI*1.5];
+const angleDistance = (a,b) => Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+const makeStoneBlock = (w,h,d,mat,x,y,z,rot=0) => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  mesh.position.set(x,y,z);mesh.rotation.y=rot;
+  mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);
+  return mesh;
+};
+
+// Thick, individually-built wall sections leave four broad entrances into the outer halls.
+for(let i=0;i<wallCount;i++){
+  const a=i/wallCount*Math.PI*2;
+  if(gateAngles.some(g=>angleDistance(a,g)<.205))continue;
+  const x=Math.cos(a)*wallRadius,z=Math.sin(a)*wallRadius;
+  const tangentRotation=a+Math.PI/2;
+  const sectionLength=2*Math.PI*wallRadius/wallCount+0.16;
+  makeStoneBlock(sectionLength,wallHeight,1.65,stoneMat,x,wallHeight/2,z,tangentRotation);
+  // Raised buttresses break up the wall silhouette and give it real architectural depth.
+  if(i%2===0){
+    const buttress=makeStoneBlock(.95,wallHeight+1.2,2.45,stoneDarkMat,x,wallHeight/2+.45,z,tangentRotation);
+    const cap=makeStoneBlock(1.45,.48,2.9,stoneEdgeMat,x,wallHeight+.95,z,tangentRotation);
+    const base=makeStoneBlock(1.35,.65,2.8,stoneEdgeMat,x,.38,z,tangentRotation);
+    const seam=makeStoneBlock(.09,wallHeight*.72,.08,violetSeamMat,x,wallHeight*.53,z- Math.sin(a)*1.27,tangentRotation);
+    obstacles.push({x,z,r:2.15});
+  }
+  // Narrow lancet windows are set into selected wall bays.
+  if(i%4===1){
+    const glass=new THREE.Mesh(new THREE.BoxGeometry(1.25,4.8,.16),glassMats[(i/4|0)%glassMats.length]);
+    glass.position.set(x,7.1,z);glass.rotation.y=tangentRotation;scene.add(glass);
+    const glow=new THREE.PointLight(0x8d35d2,3.4,8);
+    glow.position.set(Math.cos(a)*32.9,7.2,Math.sin(a)*32.9);scene.add(glow);
+    const mullion=makeStoneBlock(.13,5.2,.28,stoneEdgeMat,x,7.1,z,tangentRotation);
+    const crossbar=makeStoneBlock(1.35,.13,.28,stoneEdgeMat,x,7.15,z,tangentRotation);
+  }
 }
 
-// Floating broken arches in the distance frame the arena like a ruined cathedral in space.
-for(let i=0;i<7;i++){
-  const a=i/7*Math.PI*2;
-  const arch=new THREE.Mesh(new THREE.TorusGeometry(3.1,.11,8,64),new THREE.MeshStandardMaterial({color:0x24112f,metalness:.75,roughness:.32,emissive:0x391052}));
-  arch.position.set(Math.cos(a)*19,4.3+Math.sin(i*2)*.7,Math.sin(a)*19);
-  arch.rotation.y=-a;arch.rotation.x=.18*Math.sin(i);scene.add(arch);
-  const rune=new THREE.PointLight(0x922de0,5,9);rune.position.copy(arch.position);scene.add(rune);
+// Four monumental pointed entrances. Each arch frames a walkable route into a ruined side hall.
+for(let g=0;g<gateAngles.length;g++){
+  const a=gateAngles[g];
+  const group=new THREE.Group();
+  group.position.set(Math.cos(a)*wallRadius,0,Math.sin(a)*wallRadius);
+  group.rotation.y=a+Math.PI/2;
+  scene.add(group);
+  const archCurve=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-5.1,0,0),new THREE.Vector3(-5.1,7.8,0),
+    new THREE.Vector3(-3.8,10.6,0),new THREE.Vector3(-1.8,12.6,0),
+    new THREE.Vector3(0,13.5,0),new THREE.Vector3(1.8,12.6,0),
+    new THREE.Vector3(3.8,10.6,0),new THREE.Vector3(5.1,7.8,0),
+    new THREE.Vector3(5.1,0,0)
+  ]);
+  const arch=new THREE.Mesh(new THREE.TubeGeometry(archCurve,48,.34,10,false),stoneEdgeMat);
+  arch.castShadow=true;group.add(arch);
+  const innerGlow=new THREE.Mesh(new THREE.TubeGeometry(archCurve,48,.055,7,false),violetSeamMat);
+  innerGlow.position.z=.12;group.add(innerGlow);
+  for(const side of [-1,1]){
+    const column=new THREE.Mesh(new THREE.BoxGeometry(1.15,8.1,1.7),stoneDarkMat);
+    column.position.set(side*5.15,4.05,0);column.castShadow=true;group.add(column);
+    const capital=new THREE.Mesh(new THREE.BoxGeometry(1.8,.55,2.2),stoneEdgeMat);
+    capital.position.set(side*5.15,8.15,0);group.add(capital);
+    const plinth=new THREE.Mesh(new THREE.BoxGeometry(1.7,.7,2.3),stoneEdgeMat);
+    plinth.position.set(side*5.15,.35,0);group.add(plinth);
+  }
+  const keystone=new THREE.Mesh(new THREE.OctahedronGeometry(.55,0),new THREE.MeshStandardMaterial({color:0x48205e,emissive:0x7626aa,emissiveIntensity:1.4,metalness:.5,roughness:.3}));
+  keystone.position.set(0,13.05,0);group.add(keystone);
+  const gateLight=new THREE.PointLight(0x8e2bd3,10,17);gateLight.position.set(0,6,2);group.add(gateLight);
+
+  // Side-hall walls run outward from each gate, leaving a broad central walking lane.
+  const hallGroup=new THREE.Group();
+  hallGroup.position.set(Math.cos(a)*34.7,0,Math.sin(a)*34.7);
+  hallGroup.rotation.y=Math.PI/2-a;
+  scene.add(hallGroup);
+  for(const side of [-1,1]){
+    const hallWall=new THREE.Mesh(new THREE.BoxGeometry(1.05,8.8,10.5),stoneMat);
+    hallWall.position.set(side*4.55,4.4,4.8);hallWall.castShadow=true;hallWall.receiveShadow=true;hallGroup.add(hallWall);
+    const hallButtress=new THREE.Mesh(new THREE.BoxGeometry(1.45,9.8,1.5),stoneDarkMat);
+    hallButtress.position.set(side*4.55,4.9,8.7);hallButtress.castShadow=true;hallGroup.add(hallButtress);
+    const hallLight=new THREE.PointLight(0x63209b,3.5,9);
+    hallLight.position.set(side*3.7,5.4,5.2);hallGroup.add(hallLight);
+    const wx=Math.cos(a)*39.2 + side*(-Math.sin(a))*4.55;
+    const wz=Math.sin(a)*39.2 + side*Math.cos(a)*4.55;
+    obstacles.push({x:wx,z:wz,r:1.35});
+  }
+  const hallFloor=new THREE.Mesh(new THREE.BoxGeometry(7.6,.28,10.8),new THREE.MeshStandardMaterial({color:0x100c17,roughness:.9,metalness:.2}));
+  hallFloor.position.set(0,.03,4.5);hallGroup.add(hallFloor);
+  const altar=new THREE.Mesh(new THREE.BoxGeometry(3.2,1.1,1.6),stoneEdgeMat);
+  altar.position.set(0,.55,7.7);altar.castShadow=true;hallGroup.add(altar);
+  const altarRune=new THREE.Mesh(new THREE.TorusGeometry(.75,.045,8,32),new THREE.MeshBasicMaterial({color:0xa64bea,transparent:true,opacity:.8}));
+  altarRune.rotation.x=Math.PI/2;altarRune.position.set(0,1.14,7.7);hallGroup.add(altarRune);
+}
+
+// Broken columns and fallen masonry create cover without closing the courtyard around the rift.
+for(let i=0;i<12;i++){
+  const a=i/12*Math.PI*2+.18;
+  const r=22.5+(i%3)*1.1;
+  const h=4.2+(i%4)*1.15;
+  const x=Math.cos(a)*r,z=Math.sin(a)*r;
+  const column=new THREE.Mesh(new THREE.CylinderGeometry(.72,.95,h,8,1),stoneDarkMat);
+  column.position.set(x,h/2,z);column.rotation.z=(i%2?-.08:.06);column.castShadow=true;column.receiveShadow=true;scene.add(column);
+  const capital=new THREE.Mesh(new THREE.BoxGeometry(1.9,.55,1.9),stoneEdgeMat);
+  capital.position.set(x,h+.12,z);capital.castShadow=true;scene.add(capital);
+  const base=new THREE.Mesh(new THREE.BoxGeometry(1.65,.55,1.65),stoneEdgeMat);
+  base.position.set(x,.28,z);base.castShadow=true;scene.add(base);
+  obstacles.push({x,z,r:1.35});
+  if(i%3===0){
+    const rubble=new THREE.Mesh(new THREE.DodecahedronGeometry(1.1,0),stoneMat);
+    rubble.position.set(x+Math.cos(a+1)*1.5,.55,z+Math.sin(a+1)*1.5);
+    rubble.rotation.set(.3,i,.5);rubble.scale.set(1.5,.65,1);rubble.castShadow=true;scene.add(rubble);
+    obstacles.push({x:rubble.position.x,z:rubble.position.z,r:1.05});
+  }
+}
+
+// Suspended rib-like arches add cathedral scale above the open courtyard.
+for(let i=0;i<4;i++){
+  const a=i*Math.PI/2+Math.PI/4;
+  const archGroup=new THREE.Group();
+  archGroup.position.set(Math.cos(a)*18,0,Math.sin(a)*18);
+  archGroup.rotation.y=a+Math.PI/2;
+  scene.add(archGroup);
+  const ribCurve=new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-7,8,0),new THREE.Vector3(-6,11,0),
+    new THREE.Vector3(-3.5,13.4,0),new THREE.Vector3(0,14.2,0),
+    new THREE.Vector3(3.5,13.4,0),new THREE.Vector3(6,11,0),
+    new THREE.Vector3(7,8,0)
+  ]);
+  const rib=new THREE.Mesh(new THREE.TubeGeometry(ribCurve,36,.19,8,false),stoneEdgeMat);
+  rib.castShadow=true;archGroup.add(rib);
+  const ribGlow=new THREE.Mesh(new THREE.TubeGeometry(ribCurve,36,.035,6,false),violetSeamMat);
+  ribGlow.position.z=.16;archGroup.add(ribGlow);
+}
+
+// Shattered stained-glass fragments hang high in the ruined walls.
+for(let i=0;i<34;i++){
+  const a=(i/34)*Math.PI*2;
+  const shard=new THREE.Mesh(new THREE.BufferGeometry(),glassMats[i%glassMats.length]);
+  const shape=new THREE.Shape();
+  shape.moveTo(0,0);shape.lineTo(.42,1.1);shape.lineTo(.08,2.2);shape.lineTo(-.34,1.15);shape.closePath();
+  const geo=new THREE.ShapeGeometry(shape);
+  shard.geometry.dispose();
+  shard.geometry=geo;
+  shard.position.set(Math.cos(a)*33.1,8.1+(i%4)*.7,Math.sin(a)*33.1);
+  shard.rotation.y=a+Math.PI/2;shard.rotation.z=(i%2?.08:-.08);
+  shard.scale.set(.85+Math.random()*.35,.8+Math.random()*.5,1);
+  scene.add(shard);
+}
+
+// Small scattered masonry and candles make the floor feel inhabited and physically built.
+for(let i=0;i<42;i++){
+  const a=Math.random()*Math.PI*2,r=10+Math.random()*28;
+  const x=Math.cos(a)*r,z=Math.sin(a)*r;
+  const debris=new THREE.Mesh(new THREE.BoxGeometry(.35+Math.random()*.8,.18+Math.random()*.35,.3+Math.random()*.7),stoneEdgeMat);
+  debris.position.set(x,.12,z);debris.rotation.y=Math.random()*Math.PI;debris.rotation.z=(Math.random()-.5)*.12;
+  debris.castShadow=true;debris.receiveShadow=true;scene.add(debris);
+}
+for(let i=0;i<16;i++){
+  const a=i/16*Math.PI*2,r=15.5;
+  const candle=new THREE.Mesh(new THREE.CylinderGeometry(.07,.09,.52,8),stoneEdgeMat);
+  candle.position.set(Math.cos(a)*r,.26,Math.sin(a)*r);scene.add(candle);
+  const flame=new THREE.Mesh(new THREE.SphereGeometry(.075,8,8),new THREE.MeshBasicMaterial({color:0xc58aff}));
+  flame.position.set(candle.position.x,.58,candle.position.z);scene.add(flame);
+  const light=new THREE.PointLight(0x8b3bc4,1.1,4);light.position.copy(flame.position);scene.add(light);
 }
 
 // Floating dust / violet motes.
@@ -257,7 +409,7 @@ function makeEnemy(x,z){
     group.add(w);wisps.push(w);
   }
   group.position.set(x,0,z);scene.add(group);
-  const enemy={group,hp:100,speed:.85+Math.random()*.2,attack:1.2+Math.random(),phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,rib,headPivot,arms,eyeLights,wisps,shroud,aura};
+  const enemy={group,hp:100,speed:1.18+Math.random()*.24,attack:1.2+Math.random(),phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,rib,headPivot,arms,eyeLights,wisps,shroud,aura};
   enemies.push(enemy);return enemy;
 }
 function spawnPickup(type,x,z){
@@ -304,7 +456,7 @@ function collectPickup(pickup){
 function spawnWave(){
   const count=Math.min(3+wave*2,20);
   for(let i=0;i<count;i++){
-    const a=Math.random()*Math.PI*2,r=20+Math.random()*8;
+    const a=Math.random()*Math.PI*2,r=23+Math.random()*7;
     makeEnemy(Math.cos(a)*r,Math.sin(a)*r);
   }
   showMessage(`WAVE ${wave} // THEY FOUND YOU`);
@@ -443,7 +595,7 @@ function update(dt){
   chamber.rotation.y+=dt*1.6;
   chamberShell.rotation.z+=dt*(reloadPose>0?9:0);
   // First-person movement with gentle acceleration and gravity.
-  const speed=(keys.ShiftLeft||keys.ShiftRight)?7.2:4.8; // More deliberate movement; sprint remains useful.
+  const speed=(keys.ShiftLeft||keys.ShiftRight)?5.8:3.8; // More deliberate movement; sprint remains useful.
   direction.set(0,0,0);
   if(keys.KeyW)direction.z-=1;if(keys.KeyS)direction.z+=1;if(keys.KeyA)direction.x-=1;if(keys.KeyD)direction.x+=1;
   direction.normalize();
@@ -467,7 +619,7 @@ function update(dt){
   // Clamp to arena and keep the player outside pillars.
   const dist=Math.hypot(p.x,p.z);
   if(dist>arenaRadius-2){p.x*= (arenaRadius-2)/dist;p.z*=(arenaRadius-2)/dist;}
-  for(const o of obstacles){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz);if(d<1.8){p.x=o.x+dx/d*1.8;p.z=o.z+dz/d*1.8;}}
+  for(const o of obstacles){const dx=p.x-o.x,dz=p.z-o.z,d=Math.max(.001,Math.hypot(dx,dz)),minDist=Math.max(1.8,o.r||1.8);if(d<minDist){p.x=o.x+dx/d*minDist;p.z=o.z+dz/d*minDist;}}
   // Wraith AI: stalk at range, visibly telegraph, lunge, then recover.
   for(const e of enemies){
     if(e.dead)continue;
