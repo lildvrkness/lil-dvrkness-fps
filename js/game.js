@@ -441,7 +441,7 @@ const voidMusicTracks=[
   './DarkDnB_1.wav','./DarkDnB_2.wav','./DarkDnB_3.wav',
   './DarkDnB_4.wav','./DarkDnB_5.wav'
 ];
-const MUSIC_VOLUME=.10;
+const MUSIC_VOLUME=.04;
 const musicDecks=[new Audio(),new Audio()];
 for(const deck of musicDecks){deck.preload='auto';deck.volume=0;deck.playsInline=true;}
 let musicStarted=false,musicTrackIndex=0,activeMusicDeck=0,musicTransitioning=false,musicFadeFrame=0;
