@@ -425,25 +425,39 @@ const motes=new THREE.Points(moteGeo,moteMat);scene.add(motes);
 
 // Weapon model attached to the camera.
 
-// Browser-native sound design: generated locally with Web Audio, no asset downloads.
+// Browser-native sound design: gameplay effects use Web Audio; the soundtrack
+// is a local playlist stored beside index.html and game.js in the GitHub repo.
 let audioCtx=null, masterGain=null;
-// Temporary user-selected soundtrack; Web Audio is retained only for gameplay sound effects.
-const voidMusic=new Audio('https://files.catbox.moe/mxuq3r.wav');
-voidMusic.loop=true;
+const voidMusicTracks=[
+  './DarkDnB_1.wav',
+  './DarkDnB_2.wav',
+  './DarkDnB_3.wav',
+  './DarkDnB_4.wav',
+  './DarkDnB_5.wav'
+];
+const voidMusic=new Audio();
 voidMusic.preload='auto';
-voidMusic.volume=.42;
+voidMusic.volume=.34;
 voidMusic.playsInline=true;
-voidMusic.addEventListener('error',()=>showMessage('MUSIC UNAVAILABLE // CHECK TRACK LINK'));
-voidMusic.addEventListener('playing',()=>{musicStarted=true;});
-let musicStarted=false;
+let musicStarted=false, musicTrackIndex=0, musicSkipCount=0;
+function playVoidMusicTrack(index){
+  musicTrackIndex=(index+voidMusicTracks.length)%voidMusicTracks.length;
+  musicSkipCount++;
+  if(musicSkipCount>voidMusicTracks.length){musicStarted=false;return;}
+  voidMusic.src=voidMusicTracks[musicTrackIndex];
+  voidMusic.load();
+  const attempt=voidMusic.play();
+  if(attempt&&typeof attempt.catch==='function')attempt.catch(()=>{musicStarted=false;});
+}
+voidMusic.addEventListener('ended',()=>{musicSkipCount=0;playVoidMusicTrack(musicTrackIndex+1);});
+voidMusic.addEventListener('error',()=>{
+  // Skip an absent track (for example, while the user is still uploading the playlist).
+  if(musicSkipCount<=voidMusicTracks.length)playVoidMusicTrack(musicTrackIndex+1);
+});
+voidMusic.addEventListener('playing',()=>{musicStarted=true;musicSkipCount=0;});
 function startVoidMusic(){
-  // Called synchronously from the Start/Restart click so browsers treat playback as user-initiated.
-  if(voidMusic.paused){
-    const playAttempt=voidMusic.play();
-    if(playAttempt&&typeof playAttempt.catch==='function'){
-      playAttempt.catch(()=>showMessage('MUSIC BLOCKED // CLICK START AGAIN'));
-    }
-  }
+  // Start from the Start/Restart click to satisfy browser user-gesture playback rules.
+  if(voidMusic.paused){musicSkipCount=0;playVoidMusicTrack(musicStarted?musicTrackIndex:0);}
 }
 function initAudio(){if(audioCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.24;masterGain.connect(audioCtx.destination);}
 function tone(freq,duration,type='sine',volume=.15,slide=0){
