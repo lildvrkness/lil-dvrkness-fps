@@ -66,10 +66,19 @@ if(existingHealthBar&&existingHealthBar.parentElement){
   healthContainer.insertBefore(armorHud,existingHealthBar);
   if(getComputedStyle(healthContainer).position==='static')healthContainer.style.position='relative';
 }
-// Remove the legacy weapon label from the existing HUD if it is still hard-coded in index.html.
-for(const el of document.querySelectorAll('#hud *')){
-  if(el.children.length===0&&/VIOLET-3/i.test(el.textContent||''))el.textContent='';
+// Remove the obsolete HUD labels wherever they are authored (the legacy footer
+// can live outside #hud in index.html). Watch for late UI updates as well.
+const legacyHudText=/\b(?:VOID\s*ROUNDS|VIOLET[\s-]*3|HAND\s*CANNON)\b/i;
+function stripLegacyHudText(root=document.body){
+  if(!root)return;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  const remove=[];
+  while(walker.nextNode())if(legacyHudText.test(walker.currentNode.nodeValue||''))remove.push(walker.currentNode);
+  for(const node of remove)node.remove();
 }
+stripLegacyHudText();
+const legacyHudObserver=new MutationObserver(()=>stripLegacyHudText());
+legacyHudObserver.observe(document.body,{childList:true,subtree:true,characterData:true});
 const weaponSlotsHud=document.createElement('div');
 Object.assign(weaponSlotsHud.style,{display:'none',position:'fixed',right:'24px',top:'82px',minWidth:'275px',zIndex:'30',pointerEvents:'none',padding:'9px 12px',border:'1px solid rgba(167,91,220,.42)',borderRadius:'7px',background:'rgba(8,4,15,.72)',color:'#d9c4ed',font:'600 10px/1.45 Arial,sans-serif',letterSpacing:'.7px',textShadow:'0 0 7px #542080'});
 document.body.appendChild(weaponSlotsHud);
@@ -425,39 +434,87 @@ const motes=new THREE.Points(moteGeo,moteMat);scene.add(motes);
 
 // Weapon model attached to the camera.
 
-// Browser-native sound design: gameplay effects use Web Audio; the soundtrack
-// is a local playlist stored beside index.html and game.js in the GitHub repo.
+// Local DnB playlist. Two preloaded audio decks crossfade briefly so tracks
+// transition continuously without the network/load pause from a single Audio element.
 let audioCtx=null, masterGain=null;
 const voidMusicTracks=[
-  './DarkDnB_1.wav',
-  './DarkDnB_2.wav',
-  './DarkDnB_3.wav',
-  './DarkDnB_4.wav',
-  './DarkDnB_5.wav'
+  './DarkDnB_1.wav','./DarkDnB_2.wav','./DarkDnB_3.wav',
+  './DarkDnB_4.wav','./DarkDnB_5.wav'
 ];
-const voidMusic=new Audio();
-voidMusic.preload='auto';
-voidMusic.volume=.34;
-voidMusic.playsInline=true;
-let musicStarted=false, musicTrackIndex=0, musicSkipCount=0;
-function playVoidMusicTrack(index){
-  musicTrackIndex=(index+voidMusicTracks.length)%voidMusicTracks.length;
-  musicSkipCount++;
-  if(musicSkipCount>voidMusicTracks.length){musicStarted=false;return;}
-  voidMusic.src=voidMusicTracks[musicTrackIndex];
-  voidMusic.load();
-  const attempt=voidMusic.play();
-  if(attempt&&typeof attempt.catch==='function')attempt.catch(()=>{musicStarted=false;});
+const MUSIC_VOLUME=.16;
+const musicDecks=[new Audio(),new Audio()];
+for(const deck of musicDecks){deck.preload='auto';deck.volume=0;deck.playsInline=true;}
+let musicStarted=false,musicTrackIndex=0,activeMusicDeck=0,musicTransitioning=false,musicFadeFrame=0;
+function setMusicSource(deck,index){
+  deck.pause();deck.onended=null;deck.onerror=null;
+  deck.src=voidMusicTracks[index];deck.load();
 }
-voidMusic.addEventListener('ended',()=>{musicSkipCount=0;playVoidMusicTrack(musicTrackIndex+1);});
-voidMusic.addEventListener('error',()=>{
-  // Skip an absent track (for example, while the user is still uploading the playlist).
-  if(musicSkipCount<=voidMusicTracks.length)playVoidMusicTrack(musicTrackIndex+1);
-});
-voidMusic.addEventListener('playing',()=>{musicStarted=true;musicSkipCount=0;});
+function prepareNextMusicTrack(){
+  const next=(musicTrackIndex+1)%voidMusicTracks.length;
+  const standby=musicDecks[1-activeMusicDeck];
+  setMusicSource(standby,next);
+  standby.volume=0;
+}
+function advanceMusicTrack(){
+  if(!musicStarted||musicTransitioning)return;
+  const nextIndex=(musicTrackIndex+1)%voidMusicTracks.length;
+  const oldDeck=musicDecks[activeMusicDeck],nextDeck=musicDecks[1-activeMusicDeck];
+  musicTransitioning=true;
+  const beginNext=()=>{
+    nextDeck.volume=0;
+    const playAttempt=nextDeck.play();
+    if(playAttempt&&typeof playAttempt.then==='function')playAttempt.then(()=>{
+      const fadeStart=performance.now(),fadeMs=650;
+      const fade=now=>{
+        const t=Math.min(1,(now-fadeStart)/fadeMs);
+        oldDeck.volume=MUSIC_VOLUME*(1-t);nextDeck.volume=MUSIC_VOLUME*t;
+        if(t<1){musicFadeFrame=requestAnimationFrame(fade);}
+        else{oldDeck.pause();oldDeck.currentTime=0;activeMusicDeck=1-activeMusicDeck;musicTrackIndex=nextIndex;musicTransitioning=false;prepareNextMusicTrack();}
+      };
+      musicFadeFrame=requestAnimationFrame(fade);
+    }).catch(()=>{musicTransitioning=false;skipUnavailableMusicTrack(nextIndex);});
+    else if(!playAttempt){musicTransitioning=false;skipUnavailableMusicTrack(nextIndex);}
+  };
+  if(nextDeck.readyState>=2)beginNext();
+  else{
+    nextDeck.addEventListener('canplay',beginNext,{once:true});
+    nextDeck.addEventListener('error',()=>{musicTransitioning=false;skipUnavailableMusicTrack((nextIndex+1)%voidMusicTracks.length);},{once:true});
+  }
+}
+function skipUnavailableMusicTrack(index){
+  if(!musicStarted)return;
+  let tries=0;
+  const tryTrack=()=>{
+    if(tries++>=voidMusicTracks.length){musicStarted=false;return;}
+    const deck=musicDecks[1-activeMusicDeck];
+    setMusicSource(deck,index);
+    const onReady=()=>{deck.removeEventListener('error',onError);deck.volume=MUSIC_VOLUME;deck.play().then(()=>{musicDecks[activeMusicDeck].pause();activeMusicDeck=1-activeMusicDeck;musicTrackIndex=index;musicTransitioning=false;prepareNextMusicTrack();}).catch(()=>{musicTransitioning=false;});};
+    const onError=()=>{deck.removeEventListener('canplay',onReady);index=(index+1)%voidMusicTracks.length;tryTrack();};
+    deck.addEventListener('canplay',onReady,{once:true});deck.addEventListener('error',onError,{once:true});
+  };
+  tryTrack();
+}
 function startVoidMusic(){
-  // Start from the Start/Restart click to satisfy browser user-gesture playback rules.
-  if(voidMusic.paused){musicSkipCount=0;playVoidMusicTrack(musicStarted?musicTrackIndex:0);}
+  if(musicStarted)return;
+  musicStarted=true;musicTrackIndex=0;activeMusicDeck=0;musicTransitioning=false;
+  const first=musicDecks[0];setMusicSource(first,0);
+  let firstStarted=false;
+  const begin=()=>{
+    if(firstStarted)return;firstStarted=true;
+    first.removeEventListener('error',fail);
+    first.volume=MUSIC_VOLUME;
+    first.play().then(()=>{prepareNextMusicTrack();}).catch(()=>{musicStarted=false;});
+  };
+  const fail=()=>{first.removeEventListener('canplay',begin);skipUnavailableMusicTrack(1);};
+  first.addEventListener('canplay',begin,{once:true});first.addEventListener('error',fail,{once:true});
+  if(first.readyState>=2)begin();
+}
+for(const deck of musicDecks){
+  deck.addEventListener('timeupdate',()=>{
+    if(!musicStarted||musicTransitioning||deck!==musicDecks[activeMusicDeck]||!Number.isFinite(deck.duration))return;
+    if(deck.duration-deck.currentTime<=.7)advanceMusicTrack();
+  });
+  deck.addEventListener('ended',()=>{if(musicStarted&&!musicTransitioning)advanceMusicTrack();});
 }
 function initAudio(){if(audioCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.24;masterGain.connect(audioCtx.destination);}
 function tone(freq,duration,type='sine',volume=.15,slide=0){
@@ -887,7 +944,7 @@ document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('mousedown',e=>{if(e.button===0&&controls.isLocked){isFiring=true;shoot();}});
 document.addEventListener('mouseup',e=>{if(e.button===0)isFiring=false;});
 window.addEventListener('blur',()=>{isFiring=false;for(const key in keys)keys[key]=false;});
-controls.addEventListener('lock',()=>{for(const el of document.querySelectorAll('#hud *'))if(el.children.length===0&&/VIOLET-3/i.test(el.textContent||''))el.textContent='';paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';weaponSlotsHud.style.display='block';updateHud();});
+controls.addEventListener('lock',()=>{paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';weaponSlotsHud.style.display='block';updateHud();});
 controls.addEventListener('unlock',()=>{
   isFiring=false;for(const key in keys)keys[key]=false;crosshair.style.display='none';boostHud.style.display='none';weaponHud.style.display='none';extraHud.style.display='none';weaponSlotsHud.style.display='none';
   if(started&&!gameOver){paused=true;$('pause-screen').classList.remove('hidden');}
