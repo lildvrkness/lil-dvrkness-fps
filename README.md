@@ -11,5 +11,6 @@ A browser-based, single-player first-person survival shooter prototype built wit
 - Left mouse button — fire
 - R — reload
 - Shift — sprint
+- Spacebar - jump
 - Esc — pause / release mouse
 
