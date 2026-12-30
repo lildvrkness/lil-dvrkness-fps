@@ -46,6 +46,12 @@ const boostHud=document.createElement('div');boostHud.id='void-boost-hud';
 Object.assign(boostHud.style,{display:'none',position:'fixed',left:'50%',top:'calc(50% + 24px)',transform:'translateX(-50%)',zIndex:'30',pointerEvents:'none',color:'#d9b5ff',font:'600 11px/1.5 Arial,sans-serif',letterSpacing:'1.5px',textAlign:'center',textShadow:'0 0 8px #8d28d5',whiteSpace:'pre-line'});
 document.body.appendChild(boostHud);
 const weaponHud=document.createElement('div');Object.assign(weaponHud.style,{display:'none',position:'fixed',right:'28px',bottom:'72px',zIndex:'30',pointerEvents:'none',color:'#d9b5ff',font:'700 12px/1.5 Arial,sans-serif',letterSpacing:'1.8px',textAlign:'right',textShadow:'0 0 9px #8d28d5'});document.body.appendChild(weaponHud);
+const extraHud=document.createElement('div');
+Object.assign(extraHud.style,{display:'none',position:'fixed',left:'24px',bottom:'24px',zIndex:'30',pointerEvents:'none',padding:'9px 12px',border:'1px solid rgba(167,91,220,.48)',borderRadius:'7px',background:'rgba(8,4,15,.72)',color:'#d9c4ed',font:'600 11px/1.45 Arial,sans-serif',letterSpacing:'1px',textShadow:'0 0 7px #542080'});
+document.body.appendChild(extraHud);
+const weaponSlotsHud=document.createElement('div');
+Object.assign(weaponSlotsHud.style,{display:'none',position:'fixed',right:'24px',top:'82px',minWidth:'275px',zIndex:'30',pointerEvents:'none',padding:'9px 12px',border:'1px solid rgba(167,91,220,.42)',borderRadius:'7px',background:'rgba(8,4,15,.72)',color:'#d9c4ed',font:'600 10px/1.45 Arial,sans-serif',letterSpacing:'.7px',textShadow:'0 0 7px #542080'});
+document.body.appendChild(weaponSlotsHud);
 const bossHud=document.createElement('div');Object.assign(bossHud.style,{display:'none',position:'fixed',left:'50%',top:'34px',transform:'translateX(-50%)',width:'min(440px,55vw)',zIndex:'31',pointerEvents:'none',textAlign:'center',color:'#e9caff',font:'700 12px Arial,sans-serif',letterSpacing:'2px',textShadow:'0 0 9px #a22cff'});bossHud.innerHTML='<div id="void-boss-name" style="margin-bottom:7px">VOID TITAN</div><div style="height:8px;background:#160b20;border:1px solid #8e35c4"><div id="void-boss-health" style="height:100%;width:100%;background:linear-gradient(90deg,#542080,#df8aff);"></div></div>';document.body.appendChild(bossHud);
 
 const controls = new PointerLockControls(camera, renderer.domElement);
@@ -53,16 +59,21 @@ const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
 const keys = {};
 let started = false, paused = false, gameOver = false;
-let health = 100, ammo = 30, reserve = 120, wave = 1, score = 0;
-const MAG_SIZE = 30, MAX_HEALTH = 100;
+let health = 100, maxHealth = 100, armor = 0, ammo = 30, reserve = 120, wave = 1, score = 0;
+const MAG_SIZE = 30, BASE_MAX_HEALTH = 100;
 let fireBoostTimer = 0, damageBoostTimer = 0, reloadBoostTimer = 0;
 let activeWeapon='rifle', jumpVelocity=0, jumpHeight=0, bossWaveActive=false;
-const weaponStates={rifle:{unlocked:true,ammo:30,reserve:120},shotgun:{unlocked:false,ammo:8,reserve:40},smg:{unlocked:false,ammo:50,reserve:200},rocket:{unlocked:false,ammo:4,reserve:20}};
+const weaponStates={
+  rifle:{unlocked:true,ammo:30,reserve:120},
+  shotgun:{unlocked:false,ammo:5,reserve:25},
+  smg:{unlocked:false,ammo:50,reserve:200},
+  rocket:{unlocked:false,ammo:1,reserve:4}
+};
 const weaponDefs={
-  rifle:{name:'DVRK ENERGY RIFLE',mag:30,interval:.105,reload:.95,damage:30,head:70},
-  shotgun:{name:'VOIDBREAKER SHOTGUN',mag:8,interval:.82,reload:1.35,damage:18,head:32},
-  smg:{name:'NIGHTFALL SMG',mag:50,interval:.065,reload:1.05,damage:18,head:38},
-  rocket:{name:'RIFTMAKER ROCKET LAUNCHER',mag:4,interval:1.15,reload:1.65,damage:260,head:260}
+  rifle:{name:'DVRK ENERGY RIFLE',mag:30,interval:.105,reload:.95,damage:30,head:70,unlock:1,capacity:120},
+  shotgun:{name:'VOIDBREAKER SHOTGUN',mag:5,interval:.82,reload:1.45,damage:10,head:15,unlock:5,capacity:25},
+  smg:{name:'NIGHTFALL SMG',mag:50,interval:.075,reload:1.1,damage:12,head:25,unlock:10,capacity:200},
+  rocket:{name:'RIFTMAKER ROCKET LAUNCHER',mag:1,interval:1.25,reload:1.8,damage:420,head:420,unlock:20,capacity:4}
 };
 const weaponOrder=['rifle','shotgun','smg','rocket'];
 const pickups = [];
@@ -396,9 +407,22 @@ const motes=new THREE.Points(moteGeo,moteMat);scene.add(motes);
 let audioCtx=null, masterGain=null;
 // Temporary user-selected soundtrack; Web Audio is retained only for gameplay sound effects.
 const voidMusic=new Audio('https://files.catbox.moe/mxuq3r.wav');
-voidMusic.loop=true;voidMusic.preload='auto';voidMusic.volume=.42;voidMusic.playsInline=true;
-voidMusic.addEventListener('error',()=>showMessage('MUSIC FILE COULD NOT LOAD'));
-function startVoidMusic(){voidMusic.load();const p=voidMusic.play();if(p&&typeof p.catch==='function')p.catch(()=>showMessage('CLICK START TO ENABLE MUSIC'));}
+voidMusic.loop=true;
+voidMusic.preload='auto';
+voidMusic.volume=.42;
+voidMusic.playsInline=true;
+voidMusic.addEventListener('error',()=>showMessage('MUSIC UNAVAILABLE // CHECK TRACK LINK'));
+voidMusic.addEventListener('playing',()=>{musicStarted=true;});
+let musicStarted=false;
+function startVoidMusic(){
+  // Called synchronously from the Start/Restart click so browsers treat playback as user-initiated.
+  if(voidMusic.paused){
+    const playAttempt=voidMusic.play();
+    if(playAttempt&&typeof playAttempt.catch==='function'){
+      playAttempt.catch(()=>showMessage('MUSIC BLOCKED // CLICK START AGAIN'));
+    }
+  }
+}
 function initAudio(){if(audioCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.24;masterGain.connect(audioCtx.destination);}
 function tone(freq,duration,type='sine',volume=.15,slide=0){
   if(!audioCtx)return;
@@ -471,16 +495,56 @@ const thumbPad=new THREE.Mesh(new THREE.SphereGeometry(.034,8,7),gloveTrimMat);
 thumbPad.position.set(-.13,-.185,-.015);weapon.add(thumbPad);
 let recoilKick=0, weaponBob=0, reloadAnim=0;
 let weaponAttachment=null;
+const rifleOnlyParts=[body,upper,barrel,muzzleRing,rail,chamber,chamberShell];
 function configureWeaponVisual(type){
   if(weaponAttachment){weapon.remove(weaponAttachment);weaponAttachment=null;}
   weapon.visible=true;
-  if(type==='shotgun'){weaponAttachment=new THREE.Group();for(const side of [-1,1]){const b=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.44,10),gunMat);b.rotation.x=Math.PI/2;b.position.set(side*.075,.02,-.56);weaponAttachment.add(b);}}
-  else if(type==='smg'){weaponAttachment=new THREE.Group();const mag=new THREE.Mesh(new THREE.BoxGeometry(.11,.24,.16),gunTrimMat);mag.position.set(0,-.2,-.08);weaponAttachment.add(mag);const shortBarrel=new THREE.Mesh(new THREE.CylinderGeometry(.045,.05,.28,12),gunMat);shortBarrel.rotation.x=Math.PI/2;shortBarrel.position.z=-.55;weaponAttachment.add(shortBarrel);}
-  else if(type==='rocket'){weaponAttachment=new THREE.Group();const tube=new THREE.Mesh(new THREE.CylinderGeometry(.13,.15,.78,12),gunMat);tube.rotation.x=Math.PI/2;tube.position.set(0,.1,-.35);weaponAttachment.add(tube);const muzzle=new THREE.Mesh(new THREE.TorusGeometry(.13,.025,6,16),gunGlow);muzzle.position.set(0,.1,-.75);muzzle.rotation.x=Math.PI/2;weaponAttachment.add(muzzle);}
+  for(const part of rifleOnlyParts)part.visible=type==='rifle';
+  if(type==='shotgun'){
+    weaponAttachment=new THREE.Group();
+    const receiver=new THREE.Mesh(new THREE.BoxGeometry(.27,.19,.48),gunMat);receiver.position.set(0,-.005,-.12);weaponAttachment.add(receiver);
+    for(const side of [-1,1]){const b=new THREE.Mesh(new THREE.CylinderGeometry(.043,.052,.72,12),gunMat);b.rotation.x=Math.PI/2;b.position.set(side*.09,.035,-.61);weaponAttachment.add(b);}
+    const pump=new THREE.Mesh(new THREE.BoxGeometry(.24,.12,.25),gunTrimMat);pump.position.set(0,-.055,-.37);weaponAttachment.add(pump);
+    const shellTube=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.42,10),gunGlow);shellTube.rotation.x=Math.PI/2;shellTube.position.set(.19,-.055,-.47);weaponAttachment.add(shellTube);
+  }else if(type==='smg'){
+    weaponAttachment=new THREE.Group();
+    const receiver=new THREE.Mesh(new THREE.BoxGeometry(.24,.19,.42),gunMat);receiver.position.set(0,.015,-.12);weaponAttachment.add(receiver);
+    const mag=new THREE.Mesh(new THREE.BoxGeometry(.14,.34,.2),gunTrimMat);mag.position.set(0,-.22,-.08);weaponAttachment.add(mag);
+    const shortBarrel=new THREE.Mesh(new THREE.CylinderGeometry(.05,.055,.34,12),gunMat);shortBarrel.rotation.x=Math.PI/2;shortBarrel.position.z=-.58;weaponAttachment.add(shortBarrel);
+    const stock=new THREE.Mesh(new THREE.BoxGeometry(.25,.16,.28),gunTrimMat);stock.position.z=.22;weaponAttachment.add(stock);
+    const sight=new THREE.Mesh(new THREE.BoxGeometry(.11,.11,.13),gunGlow);sight.position.set(0,.19,-.18);weaponAttachment.add(sight);
+  }else if(type==='rocket'){
+    weaponAttachment=new THREE.Group();
+    const tube=new THREE.Mesh(new THREE.CylinderGeometry(.19,.22,1.02,14),gunMat);tube.rotation.x=Math.PI/2;tube.position.set(0,.12,-.39);weaponAttachment.add(tube);
+    const muzzle=new THREE.Mesh(new THREE.TorusGeometry(.19,.035,8,18),gunGlow);muzzle.position.set(0,.12,-.92);muzzle.rotation.x=Math.PI/2;weaponAttachment.add(muzzle);
+    const rear=new THREE.Mesh(new THREE.CylinderGeometry(.25,.2,.2,12),gunTrimMat);rear.rotation.x=Math.PI/2;rear.position.set(0,.12,.15);weaponAttachment.add(rear);
+    const sight=new THREE.Mesh(new THREE.BoxGeometry(.12,.16,.22),gunGlow);sight.position.set(0,.34,-.2);weaponAttachment.add(sight);
+  }
   if(weaponAttachment)weapon.add(weaponAttachment);
 }
-function switchWeapon(type){const state=weaponStates[type];if(!state||!state.unlocked){showMessage(`WEAPON LOCKED // WAVE ${altarStations.find(a=>a.type===type)?.unlock||'?'}`);return;}if(activeWeapon===type)return;weaponStates[activeWeapon].ammo=ammo;weaponStates[activeWeapon].reserve=reserve;activeWeapon=type;ammo=state.ammo;reserve=state.reserve;currentFireInterval=weaponDefs[type].interval;updateHud();configureWeaponVisual(type);showMessage(`${weaponDefs[type].name} EQUIPPED`);}
-function interactAltar(){const p=controls.getObject().position;let nearest=null,dist=Infinity;for(const a of altarStations){const d=Math.hypot(p.x-a.x,p.z-a.z);if(d<dist){dist=d;nearest=a;}}if(!nearest||dist>4.2){showMessage('NO ALTAR IN REACH');return;}if(wave<nearest.unlock){showMessage(`SEALED // UNLOCKS AT WAVE ${nearest.unlock}`);return;}weaponStates[nearest.type].unlocked=true;switchWeapon(nearest.type);}
+function switchWeapon(type){
+  const state=weaponStates[type],def=weaponDefs[type];
+  if(!state||!def||!state.unlocked){showMessage(`WEAPON LOCKED // WAVE ${def?.unlock||'?'}`);return;}
+  if(activeWeapon===type)return;
+  weaponStates[activeWeapon].ammo=ammo;weaponStates[activeWeapon].reserve=reserve;
+  activeWeapon=type;
+  ammo=Number.isFinite(state.ammo)?Math.max(0,state.ammo):def.mag;
+  reserve=Number.isFinite(state.reserve)?Math.max(0,state.reserve):def.capacity;
+  currentFireInterval=def.interval;
+  configureWeaponVisual(type);
+  updateHud();
+  showMessage(`${def.name} EQUIPPED`);
+}
+function interactAltar(){
+  const p=controls.getObject().position;
+  let nearest=null,dist=Infinity;
+  for(const a of altarStations){const d=Math.hypot(p.x-a.x,p.z-a.z);if(d<dist){dist=d;nearest=a;}}
+  if(!nearest||dist>4.2){showMessage('NO ALTAR IN REACH');return;}
+  if(wave<nearest.unlock){showMessage(`SEALED // UNLOCKS AT WAVE ${nearest.unlock}`);return;}
+  const state=weaponStates[nearest.type];
+  if(!state.unlocked){state.unlocked=true;state.ammo=weaponDefs[nearest.type].mag;state.reserve=weaponDefs[nearest.type].capacity;}
+  switchWeapon(nearest.type);
+}
 
 const RELOAD_DURATION=.95;
 let activeReloadDuration=RELOAD_DURATION;
@@ -531,27 +595,31 @@ function makeEnemy(x,z,isBoss=false){
     arms.push(pivot);
   }
   group.position.set(x,0,z);scene.add(group);
-  const enemy={group,hp:isBoss?1800:100,speed:isBoss?3.75:2.8+Math.random()*.35+Math.min(wave*.05,.65),attack:.9+Math.random()*.8,phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,headPivot,arms,shroud,eyeMarks,isBoss,aoeCooldown:2.5};
-  if(isBoss){group.scale.setScalar(2.05);group.position.y=0;enemyBodyMat.emissive.setHex(0x31094c);showMessage('VOID TITAN // THE RIFT HAS OPENED');bossWaveActive=true;bossHud.style.display='block';}
+  const bossIndex=Math.max(0,Math.floor(wave/10)-1);
+  const bossMaxHp=Math.round(1800*Math.pow(1.35,bossIndex));
+  const regularMaxHp=Math.round(100*(1+Math.max(0,wave-1)*.035));
+  const enemy={group,hp:isBoss?bossMaxHp:regularMaxHp,maxHp:isBoss?bossMaxHp:regularMaxHp,speed:isBoss?3.75:2.8+Math.random()*.35+Math.min(wave*.05,.65),attack:.9+Math.random()*.8,phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,headPivot,arms,shroud,eyeMarks,isBoss,aoeCooldown:2.5};
+  if(isBoss){group.scale.setScalar(2.05);group.position.y=0;enemyBodyMat.emissive.setHex(0x31094c);showMessage('VOID TITAN // THE RIFT HAS OPENED');bossWaveActive=true;bossHud.style.display='block';$('void-boss-name').textContent=`VOID TITAN // WAVE ${wave}`;}
   enemies.push(enemy);return enemy;
 }
 const pickupGeo={core:new THREE.OctahedronGeometry(.28,0),ring:new THREE.TorusGeometry(.42,.035,6,18)};
 const pickupMats={
   ammo:new THREE.MeshBasicMaterial({color:0x9f62ff}),health:new THREE.MeshBasicMaterial({color:0x55e6a5}),
   fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6}),
-  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),eclipse:new THREE.MeshBasicMaterial({color:0x160b24})
+  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),armor:new THREE.MeshBasicMaterial({color:0x67dfff}),eclipse:new THREE.MeshBasicMaterial({color:0x160b24})
 };
 const pickupRingMats={
   ammo:new THREE.MeshBasicMaterial({color:0x9f62ff}),health:new THREE.MeshBasicMaterial({color:0x55e6a5}),
   fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6}),
-  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),eclipse:new THREE.MeshBasicMaterial({color:0xe2b5ff})
+  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),armor:new THREE.MeshBasicMaterial({color:0x67dfff}),eclipse:new THREE.MeshBasicMaterial({color:0xe2b5ff})
 };
 function spawnPickup(type,x,z){
   const group=new THREE.Group();
   const core=new THREE.Mesh(pickupGeo.core,pickupMats[type]||pickupMats.ammo);group.add(core);
   const ring=new THREE.Mesh(pickupGeo.ring,pickupRingMats[type]||pickupRingMats.ammo);ring.rotation.x=Math.PI/2;group.add(ring);
   group.position.set(x,.72,z);scene.add(group);
-  pickups.push({type,group,core,ring,phase:Math.random()*Math.PI*2,life:42});
+  const timedBoost=['fire','damage','reload'].includes(type);
+  pickups.push({type,group,core,ring,phase:Math.random()*Math.PI*2,life:timedBoost?15:Infinity});
 }
 function dropPickup(x,z,guaranteed=false){
   // Eclipse is deliberately extraordinary: roughly 1 drop per 400 enemy defeats.
@@ -559,21 +627,25 @@ function dropPickup(x,z,guaranteed=false){
   if(!guaranteed&&Math.random()>.24)return;
   const roll=Math.random();
   let type;
-  if(guaranteed){type=roll<.43?'ammo':roll<.65?'health':roll<.79?'fire':roll<.92?'damage':'reload';}
-  else type=roll<.40?'ammo':roll<.64?'health':roll<.80?'fire':roll<.92?'damage':'reload';
+  if(guaranteed){type=roll<.38?'ammo':roll<.59?'health':roll<.69?'armor':roll<.80?'fire':roll<.91?'damage':'reload';}
+  else type=roll<.38?'ammo':roll<.59?'health':roll<.68?'armor':roll<.79?'fire':roll<.90?'damage':'reload';
   const a=Math.random()*Math.PI*2,r=.8+Math.random()*1.1;
   spawnPickup(type,x+Math.cos(a)*r,z+Math.sin(a)*r);
 }
 function collectPickup(pickup){
   const type=pickup.type;
   if(type==='ammo'){
-    const gained=Math.min(45,180-reserve);reserve+=gained;
+    const capacity=weaponDefs[activeWeapon].capacity;
+    const gained=Math.min(weaponDefs[activeWeapon].mag*2,capacity-reserve);
+    reserve+=Math.max(0,gained);
     if(gained<=0){showMessage('AMMO STOCK FULL');return false;}
     showMessage(`AMMO CACHE // +${gained}`);
   }else if(type==='health'){
-    const gained=Math.min(35,MAX_HEALTH-health);health+=gained;
+    const gained=Math.min(35,maxHealth-health);health+=gained;
     if(gained<=0){showMessage('HEALTH ALREADY FULL');return false;}
     showMessage(`VOID MEND // +${gained} HEALTH`);
+  }else if(type==='armor'){
+    armor+=100;showMessage('VOID ARMOR // +100 ARMOR');
   }else if(type==='fire'){
     fireBoostTimer=15;currentFireInterval=BASE_FIRE_INTERVAL*.62;
     showMessage('RAPID VOID // 15 SECONDS');
@@ -602,24 +674,31 @@ function spawnWave(){
   spawnQueueTimer=.18;
   showMessage(`WAVE ${wave} // THEY FOUND YOU`);
   $('wave').textContent=wave;
-  if(wave>=5)weaponStates.shotgun.unlocked=true;
-  if(wave>=10)weaponStates.smg.unlocked=true;
-  if(wave>=20)weaponStates.rocket.unlocked=true;
 }
 function showMessage(text){
   $('message').textContent=text;$('message').style.opacity=1;messageTimer=2;
 }
 function updateHud(){
-  $('health').textContent=Math.max(0,Math.ceil(health));
-  $('healthbar').style.width=Math.max(0,health)+'%';
+  health=Math.max(0,Math.min(maxHealth,Number.isFinite(health)?health:0));
+  armor=Math.max(0,Number.isFinite(armor)?armor:0);
+  ammo=Math.max(0,Math.floor(Number.isFinite(ammo)?ammo:0));
+  reserve=Math.max(0,Math.floor(Number.isFinite(reserve)?reserve:0));
+  $('health').textContent=Math.ceil(health);
+  $('healthbar').style.width=(health/maxHealth*100)+'%';
   $('ammo').textContent=ammo;$('reserve').textContent=reserve;
   if(weaponStates[activeWeapon]){weaponStates[activeWeapon].ammo=ammo;weaponStates[activeWeapon].reserve=reserve;}
   weaponHud.textContent=`${weaponDefs[activeWeapon].name}  //  [${weaponOrder.indexOf(activeWeapon)+1}]`;
-  const boss=enemies.find(e=>e.isBoss&&!e.dead);if(boss){bossHud.style.display='block';$('void-boss-health').style.width=Math.max(0,boss.hp/1800*100)+'%';}else if(!bossWaveActive)bossHud.style.display='none';
+  const boss=enemies.find(e=>e.isBoss&&!e.dead);
+  if(boss){bossHud.style.display='block';$('void-boss-health').style.width=Math.max(0,boss.hp/boss.maxHp*100)+'%';}
+  else if(!bossWaveActive)bossHud.style.display='none';
   if(boostHud)boostHud.textContent=[fireBoostTimer>0?`FIRE RATE ${fireBoostTimer.toFixed(1)}s`:'',damageBoostTimer>0?`VOID DAMAGE ${damageBoostTimer.toFixed(1)}s`:'',reloadBoostTimer>0?`QUICKLOAD ${reloadBoostTimer.toFixed(1)}s`:'' ].filter(Boolean).join('  //  ');
+  if(extraHud)extraHud.innerHTML=`<div>MAX HP <b>${maxHealth}</b> &nbsp; ARMOR <b>${armor}</b></div><div style="margin-top:4px">MAG <b>${ammo}/${weaponDefs[activeWeapon].mag}</b> &nbsp; RESERVE <b>${reserve}</b></div>`;
+  if(weaponSlotsHud)weaponSlotsHud.innerHTML=weaponOrder.map((key,i)=>{const d=weaponDefs[key],st=weaponStates[key];return `<div style="opacity:${st.unlocked?1:.48};color:${activeWeapon===key?'#f0d7ff':'#b99acb'};margin:3px 0">${i+1} · ${d.name} <span style="float:right">${st.unlocked?`${key===activeWeapon?ammo:st.ammo}/${key===activeWeapon?reserve:st.reserve}`:`WAVE ${d.unlock}`}</span></div>`;}).join('');
 }
 function damagePlayer(amount){
-  sfx('hurt');health-=amount;$('hurt-flash').style.opacity=.8;setTimeout(()=>$('hurt-flash').style.opacity=0,110);
+  sfx('hurt');
+  const absorbed=Math.min(armor,amount);armor-=absorbed;health-=Math.max(0,amount-absorbed);
+  $('hurt-flash').style.opacity=.8;setTimeout(()=>$('hurt-flash').style.opacity=0,110);
   updateHud();if(health<=0)endGame();
 }
 function endGame(){
@@ -651,40 +730,62 @@ function shoot(){
   sfx('shot');
   ammo--;shootCooldown=activeWeapon==='rifle'&&fireBoostTimer>0?BASE_FIRE_INTERVAL*.62:weaponDefs[activeWeapon].interval*(fireBoostTimer>0?.62:1);weaponStates[activeWeapon].ammo=ammo;updateHud();
   muzzleFlash.visible=true;muzzleCore.visible=true;muzzleFlashTimer=.055;weapon.position.z=-.68;
-  raycaster.setFromCamera(new THREE.Vector2(0,0),camera);
-  const targets=[];
-  for(const e of enemies)if(!e.dead&&e.group.visible)e.group.traverse(o=>{if(o.isMesh)targets.push(o);});
-  const hits=raycaster.intersectObjects(targets,false);
-  // Brief violet energy tracer from the barrel to the aim point (or into the Void).
-  const muzzleWorld=new THREE.Vector3();weapon.localToWorld(muzzleWorld.set(0,.02,-.91));
-  const aimEnd=hits.length?hits[0].point.clone():camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(28));
-  const boltVector=aimEnd.clone().sub(muzzleWorld);
-  const boltLength=boltVector.length();
-  if(boltLength>.05)showTracer(muzzleWorld,aimEnd);
-  if(activeWeapon==='rocket'){
-    const impact=hits.length?hits[0].point.clone():camera.position.clone().add(raycaster.ray.direction.clone().multiplyScalar(28));
-    const blast=new THREE.Mesh(new THREE.SphereGeometry(1,12,10),new THREE.MeshBasicMaterial({color:0xb64aff,transparent:true,opacity:.58,blending:THREE.AdditiveBlending,depthWrite:false}));
-    blast.position.copy(impact);blast.scale.setScalar(1.2);scene.add(blast);effects.push({obj:blast,life:.28,fade:true});
-    for(const other of enemies){if(other.dead)continue;const d=other.group.position.distanceTo(impact);if(d<8){const splash=Math.round(weaponDefs.rocket.damage*(1-d/8)*(damageBoostTimer>0?1.6:1));other.hp-=splash;if(other.hp<=0){other.dead=true;other.group.visible=false;score+=100;dropPickup(other.group.position.x,other.group.position.z);}}}
-  } else if(hits.length){
+  const pelletCount=activeWeapon==='shotgun'?8:1;
+  const spread=activeWeapon==='shotgun'?.105:0;
+  const hitDamage=new Map();
+  let firstImpact=null;
+  for(let pellet=0;pellet<pelletCount;pellet++){
+    const aim=new THREE.Vector2(
+      pelletCount>1?(Math.random()-.5)*spread:0,
+      pelletCount>1?(Math.random()-.5)*spread:0
+    );
+    raycaster.setFromCamera(aim,camera);
+    const targets=[];
+    for(const e of enemies)if(!e.dead&&e.group.visible)e.group.traverse(o=>{if(o.isMesh)targets.push(o);});
+    const hits=raycaster.intersectObjects(targets,false);
+    if(!hits.length)continue;
+    if(!firstImpact)firstImpact=hits[0].point.clone();
     const obj=hits[0].object;
-    const enemy=enemies.find(e=>{let node=obj;while(node&&node!==e.group){if(node===e.group)return true;node=node.parent;}return node===e.group;});
-    if(enemy){
-      let isHeadshot=false;
-      let node=obj;
-      while(node&&node!==enemy.group){if(node===enemy.headPivot){isHeadshot=true;break;}node=node.parent;}
-      const def=weaponDefs[activeWeapon];
-      let baseDamage=isHeadshot?def.head:def.damage;
-      let damage=Math.round(baseDamage*(damageBoostTimer>0?1.6:1));
-      if(activeWeapon==='shotgun'){damage*=6;}
-      enemy.hp-=damage;sfx('hit');if(!enemy.isBoss)enemy.group.scale.multiplyScalar(isHeadshot?.975:.99);
-      $('hitmarker').style.opacity=1;crosshair.style.transform='translate(-50%,-50%) scale(1.22)';setTimeout(()=>{$('hitmarker').style.opacity=0;crosshair.style.transform='translate(-50%,-50%) scale(1)';},100);
-      if(isHeadshot)showMessage('HEADSHOT // VOID IMPACT');
-      if(enemy.hp<=0){
-        enemy.dead=true;score+=100;sfx('banish');showMessage(`VOID ENTITY BANISHED // ${score} PTS`);
-        dropPickup(enemy.group.position.x,enemy.group.position.z);
-        enemy.group.visible=false;
+    const enemy=enemies.find(e=>{let node=obj;while(node&&node!==e.group)node=node.parent;return node===e.group;});
+    if(!enemy)continue;
+    let isHeadshot=false,node=obj;
+    while(node&&node!==enemy.group){if(node===enemy.headPivot){isHeadshot=true;break;}node=node.parent;}
+    const def=weaponDefs[activeWeapon];
+    const baseDamage=isHeadshot?def.head:def.damage;
+    const damage=Math.round(baseDamage*(damageBoostTimer>0?1.6:1));
+    const current=hitDamage.get(enemy)||{damage:0,headshot:false};
+    current.damage+=damage;current.headshot=current.headshot||isHeadshot;hitDamage.set(enemy,current);
+  }
+  const muzzleWorld=new THREE.Vector3();weapon.localToWorld(muzzleWorld.set(0,.02,-.91));
+  const aimEnd=firstImpact||camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(28));
+  if(aimEnd.distanceTo(muzzleWorld)>.05)showTracer(muzzleWorld,aimEnd);
+  if(activeWeapon==='rocket'){
+    const impact=firstImpact||camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(32));
+    const blast=new THREE.Mesh(new THREE.SphereGeometry(1,12,10),new THREE.MeshBasicMaterial({color:0xb64aff,transparent:true,opacity:.58,blending:THREE.AdditiveBlending,depthWrite:false}));
+    blast.position.copy(impact);blast.scale.setScalar(1.5);scene.add(blast);effects.push({obj:blast,life:.32,fade:true});
+    for(const other of enemies){
+      if(other.dead)continue;
+      const d=other.group.position.distanceTo(impact);
+      if(d<11){
+        const splash=Math.round(weaponDefs.rocket.damage*(1-d/11)*(damageBoostTimer>0?1.6:1));
+        other.hp-=splash;
+        if(other.hp<=0){other.dead=true;other.group.visible=false;score+=100;dropPickup(other.group.position.x,other.group.position.z);}
       }
+    }
+  }else{
+    for(const [enemy,result] of hitDamage){
+      enemy.hp-=result.damage;sfx('hit');
+      if(!enemy.isBoss)enemy.group.scale.multiplyScalar(result.headshot?.975:.99);
+      $('hitmarker').style.opacity=1;
+      if(result.headshot)showMessage('HEADSHOT // VOID IMPACT');
+      if(enemy.hp<=0&&!enemy.dead){
+        enemy.dead=true;score+=100;sfx('banish');showMessage(`VOID ENTITY BANISHED // ${score} PTS`);
+        dropPickup(enemy.group.position.x,enemy.group.position.z);enemy.group.visible=false;
+      }
+    }
+    if(hitDamage.size){
+      crosshair.style.transform='translate(-50%,-50%) scale(1.22)';
+      setTimeout(()=>{$('hitmarker').style.opacity=0;crosshair.style.transform='translate(-50%,-50%) scale(1)';},100);
     }
   }
   // Impact feedback stays in the HUD; no temporary point light is created.
@@ -693,11 +794,29 @@ function restart(){
   startVoidMusic();
   for(const e of enemies)scene.remove(e.group);enemies.length=0;
   for(const item of pickups)scene.remove(item.group);pickups.length=0;
-  spawnQueue.length=0;spawnQueueTimer=0;for(const t of tracerPool)t.visible=false;health=MAX_HEALTH;activeWeapon='rifle';for(const [k,v] of Object.entries(weaponStates)){v.unlocked=k==='rifle';v.ammo=weaponDefs[k].mag;v.reserve=k==='rifle'?120:weaponDefs[k].reserve;}ammo=30;reserve=120;fireBoostTimer=0;damageBoostTimer=0;reloadBoostTimer=0;activeReloadDuration=RELOAD_DURATION;currentFireInterval=BASE_FIRE_INTERVAL;wave=1;score=0;spawnTimer=0;gameOver=false;paused=false;bossWaveActive=false;bossHud.style.display='none';configureWeaponVisual('rifle');jumpVelocity=0;jumpHeight=0;
+  spawnQueue.length=0;spawnQueueTimer=0;for(const t of tracerPool)t.visible=false;maxHealth=BASE_MAX_HEALTH;health=maxHealth;armor=0;activeWeapon='rifle';for(const [k,v] of Object.entries(weaponStates)){v.unlocked=k==='rifle';v.ammo=weaponDefs[k].mag;v.reserve=weaponDefs[k].capacity;}ammo=weaponDefs.rifle.mag;reserve=weaponDefs.rifle.capacity;fireBoostTimer=0;damageBoostTimer=0;reloadBoostTimer=0;activeReloadDuration=RELOAD_DURATION;currentFireInterval=BASE_FIRE_INTERVAL;wave=1;score=0;spawnTimer=0;gameOver=false;paused=false;bossWaveActive=false;bossHud.style.display='none';configureWeaponVisual('rifle');jumpVelocity=0;jumpHeight=0;
   camera.position.set(0,1.7,8);camera.rotation.set(0,0,0);lastSafePlayerPosition.set(0,1.7,8);
   $('gameover-screen').classList.add('hidden');$('pause-screen').classList.add('hidden');$('hud').classList.remove('hidden');
   updateHud();spawnWave();controls.lock();
 }
+// Compact reference panels are injected into both existing screens so the controls and progression
+// stay visible without requiring edits to index.html or the stylesheet.
+function addGameGuide(screenId,titleText){
+  const screen=$(screenId);
+  if(!screen||screen.querySelector('.void-game-guide'))return;
+  const panel=document.createElement('div');
+  panel.className='void-game-guide';
+  Object.assign(panel.style,{width:'min(760px,92vw)',maxHeight:'34vh',overflowY:'auto',boxSizing:'border-box',margin:'16px auto 0',padding:'12px 16px',border:'1px solid rgba(164,91,220,.55)',borderRadius:'8px',background:'rgba(5,2,12,.88)',color:'#e2d0f3',font:'12px/1.5 Arial,sans-serif',textAlign:'left',boxShadow:'0 0 24px rgba(119,38,174,.2)'});
+  panel.innerHTML=`<div style="font-weight:800;letter-spacing:2px;color:#d7a7ff;margin-bottom:8px">${titleText}</div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+    <div><b style="color:#c58aff">CONTROLS</b><br>WASD move · Mouse aim · Left click fire<br>Shift sprint · Space jump · R reload<br>E interact with altar · Esc pause<br>1–4 switch to an acquired weapon</div>
+    <div><b style="color:#c58aff">WEAPONS / UNLOCKS</b><br>1 Dvrk Energy Rifle — starting weapon; 30 mag; 30 body / 70 head damage<br>2 Voidbreaker Shotgun — wave 5; 5 shells; 8 pellets × 10 body / 15 head damage<br>3 Nightfall SMG — wave 10; 50 mag; 12 body / 25 head damage<br>4 Riftmaker Rocket Launcher — wave 20; 1 rocket / 4 reserve; 420 max blast damage, 11m radius<br><span style="opacity:.8">Reach the matching altar and press E to acquire each weapon.</span></div>
+    <div><b style="color:#c58aff">DROPS / SURVIVAL</b><br>Health: restore up to 35 HP. Max HP +5 after every cleared wave; no automatic healing.<br>Armor: +100 armor; absorbs incoming damage before health.<br>Ammo: replenishes the currently equipped weapon.<br>Rapid Fire, Damage Boost, Quickload: 15-second effects; dropped boosts expire after 15 seconds.<br>Eclipse: exceptionally rare; banishes active enemies.</div>
+  </div>`;
+  screen.appendChild(panel);
+}
+addGameGuide('start-screen','FIELD GUIDE // THE VOID');
+addGameGuide('pause-screen','FIELD GUIDE // PAUSED');
 $('start-button').addEventListener('click',()=>{initAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();startVoidMusic();started=true;$('start-screen').classList.add('hidden');$('hud').classList.remove('hidden');spawnWave();controls.lock();});
 $('resume-button').addEventListener('click',()=>controls.lock());
 $('restart-button').addEventListener('click',restart);
@@ -714,9 +833,9 @@ document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('mousedown',e=>{if(e.button===0&&controls.isLocked){isFiring=true;shoot();}});
 document.addEventListener('mouseup',e=>{if(e.button===0)isFiring=false;});
 window.addEventListener('blur',()=>{isFiring=false;});
-controls.addEventListener('lock',()=>{paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';});
+controls.addEventListener('lock',()=>{paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';extraHud.style.display='block';weaponSlotsHud.style.display='block';updateHud();});
 controls.addEventListener('unlock',()=>{
-  isFiring=false;crosshair.style.display='none';boostHud.style.display='none';weaponHud.style.display='none';
+  isFiring=false;crosshair.style.display='none';boostHud.style.display='none';weaponHud.style.display='none';extraHud.style.display='none';weaponSlotsHud.style.display='none';
   if(started&&!gameOver){paused=true;$('pause-screen').classList.remove('hidden');}
 });
 window.addEventListener('resize',()=>{
@@ -731,7 +850,7 @@ function update(dt){
   if(damageBoostTimer>0)damageBoostTimer=Math.max(0,damageBoostTimer-dt);
   if(reloadBoostTimer>0)reloadBoostTimer=Math.max(0,reloadBoostTimer-dt);
   if(fireBoostTimer>0||damageBoostTimer>0||reloadBoostTimer>0||boostHud.textContent)updateHud();
-  if(isFiring&&shootCooldown<=0&&reloadTimer<=0)shoot();
+  if(isFiring&&activeWeapon!=='shotgun'&&shootCooldown<=0&&reloadTimer<=0)shoot();
   if(muzzleFlashTimer>0){muzzleFlashTimer-=dt;if(muzzleFlashTimer<=0){muzzleFlash.visible=false;muzzleCore.visible=false;}}
   if(spawnQueue.length){spawnQueueTimer-=dt;if(spawnQueueTimer<=0){const next=spawnQueue.shift();makeEnemy(next.x,next.z,!!next.boss);spawnQueueTimer=next.boss?1.2:.42;}}
   for(const tracer of tracerPool){if(tracer.visible){tracer.userData.life-=dt;if(tracer.userData.life<=0)tracer.visible=false;}}
@@ -787,7 +906,7 @@ function update(dt){
   else lastSafePlayerPosition.set(p.x,p.y,p.z);
   // Floating supply drops bob in place and are collected by walking close to them.
   for(let i=pickups.length-1;i>=0;i--){
-    const item=pickups[i];item.life-=dt;
+    const item=pickups[i];if(Number.isFinite(item.life))item.life-=dt;
     item.group.position.y=.72+Math.sin(clock.elapsedTime*2.2+item.phase)*.12;
     item.group.rotation.y+=dt*.9;item.ring.rotation.z+=dt*.7;
     const pd=Math.hypot(p.x-item.group.position.x,p.z-item.group.position.z);
@@ -800,7 +919,7 @@ function update(dt){
     if(e.dead)continue;
     const g=e.group,dx=p.x-g.position.x,dz=p.z-g.position.z,d=Math.max(.001,Math.hypot(dx,dz)),t=clock.elapsedTime+e.phase;
     const nx=dx/d,nz=dz/d;
-    if(e.isBoss){e.aoeCooldown-=dt;$('void-boss-health').style.width=Math.max(0,e.hp/1800*100)+'%';if(d<8&&e.aoeCooldown<=0){damagePlayer(13);e.aoeCooldown=2.6;showMessage('VOID PULSE // MOVE AWAY');}}
+    if(e.isBoss){e.aoeCooldown-=dt;$('void-boss-health').style.width=Math.max(0,e.hp/e.maxHp*100)+'%';if(d<8&&e.aoeCooldown<=0){damagePlayer(13);e.aoeCooldown=2.6;showMessage('VOID PULSE // MOVE AWAY');}}
     if(e.state==='stalk'){
       if(d>2.15){g.position.x+=nx*e.speed*dt;g.position.z+=nz*e.speed*dt;}
       e.attack-=dt;
@@ -833,8 +952,9 @@ function update(dt){
     spawnPickup('ammo',Math.cos(supplyAngle)*8,Math.sin(supplyAngle)*8);
     spawnPickup(Math.random()<.55?'health':(Math.random()<.5?'fire':'damage'),Math.cos(supplyAngle+Math.PI)*8,Math.sin(supplyAngle+Math.PI)*8);
     bossWaveActive=false;bossHud.style.display='none';
-    showMessage('WAVE CLEARED // SUPPLIES DETECTED');
-    wave++;spawnTimer=2.8;
+    maxHealth+=5;
+    showMessage(`WAVE CLEARED // MAX HEALTH +5 // ${maxHealth} HP`);
+    wave++;updateHud();spawnTimer=2.8;
   }
   if(spawnTimer>0){spawnTimer-=dt;if(spawnTimer<=0)spawnWave();}
   for(const item of altarDisplays){const unlocked=wave>=item.station.unlock;item.lockRing.material.opacity=unlocked?.95:.28;item.display.rotation.y+=dt*.18;item.display.position.y=1.05+Math.sin(clock.elapsedTime*1.8)*.08;}
