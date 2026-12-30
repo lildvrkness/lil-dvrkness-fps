@@ -3,8 +3,20 @@ import { PointerLockControls } from 'three/addons/controls/PointerLockControls.j
 
 const $ = (id) => document.getElementById(id);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x07030d);
-scene.fog = new THREE.FogExp2(0x10071c, 0.035);
+// Procedural purple-black Void skybox: lightweight canvas texture, no extra geometry.
+function makeVoidSky(){
+  const c=document.createElement('canvas');c.width=1024;c.height=512;
+  const ctx=c.getContext('2d');
+  const g=ctx.createLinearGradient(0,0,0,512);
+  g.addColorStop(0,'#030108');g.addColorStop(.48,'#10051d');g.addColorStop(1,'#020107');
+  ctx.fillStyle=g;ctx.fillRect(0,0,1024,512);
+  const clouds=[[160,180,260,'rgba(67,18,112,.25)'],[430,270,300,'rgba(35,12,76,.30)'],[720,150,250,'rgba(93,24,132,.22)'],[900,330,280,'rgba(43,15,91,.28)'],[560,80,180,'rgba(80,26,125,.15)']];
+  for(const [x,y,r,color] of clouds){const cg=ctx.createRadialGradient(x,y,4,x,y,r);cg.addColorStop(0,color);cg.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=cg;ctx.fillRect(x-r,y-r,r*2,r*2);}
+  for(let i=0;i<850;i++){const x=Math.random()*1024,y=Math.random()*512,a=.15+Math.random()*.65,sz=Math.random()<.94?1:2;ctx.fillStyle=`rgba(${150+Math.floor(Math.random()*90)},${115+Math.floor(Math.random()*90)},255,${a})`;ctx.fillRect(x,y,sz,sz);}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.mapping=THREE.EquirectangularReflectionMapping;return t;
+}
+const voidSky=makeVoidSky();scene.background=voidSky;
+scene.fog = new THREE.FogExp2(0x10071c, 0.022);
 
 const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.1, 180);
 camera.position.set(0, 1.7, 8);
@@ -49,6 +61,7 @@ let isFiring = false;
 const enemies = [], effects = [], obstacles = [];
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
+const lastSafePlayerPosition = new THREE.Vector3(0,1.7,8);
 const arenaRadius = 46;
 
 scene.add(new THREE.HemisphereLight(0xb99bd8, 0x100714, 1.45));
@@ -56,7 +69,7 @@ const ambient = new THREE.AmbientLight(0x70438f, 0.48); scene.add(ambient);
 const moon = new THREE.DirectionalLight(0xd8c5ff, 1.05);
 moon.position.set(-12, 24, 8); scene.add(moon);
 // Keep only the two large atmospheric lights; small architectural accents are emissive materials.
-const purpleLight = new THREE.PointLight(0x8c22ff, 72, 48); purpleLight.position.set(0,8,0); scene.add(purpleLight);
+const purpleLight = new THREE.PointLight(0x8c22ff, 58, 76, 1.7); purpleLight.position.set(0,8,0); scene.add(purpleLight);
 
 // Procedural, shared surface maps keep the world textured without downloading image assets.
 function makeStoneTexture(){
@@ -142,7 +155,18 @@ for(const r of [7.5,13,20,28]){
 }
 const rift=new THREE.Mesh(new THREE.CircleGeometry(4.7,64),new THREE.MeshBasicMaterial({color:0x020106}));
 rift.rotation.x=-Math.PI/2;rift.position.y=.075;scene.add(rift);
-const riftGlow=new THREE.PointLight(0x8b20e8,34,18);
+// Twin luminous spirals make the opening read as a rotating Void rather than a flat black disc.
+const riftSpiralMats=[new THREE.MeshBasicMaterial({color:0xb84cff,transparent:true,opacity:.88,blending:THREE.AdditiveBlending,depthWrite:false}),new THREE.MeshBasicMaterial({color:0x5420a0,transparent:true,opacity:.72,blending:THREE.AdditiveBlending,depthWrite:false})];
+const riftSpirals=[];
+for(let k=0;k<2;k++){
+  const pts=[];
+  for(let i=0;i<=220;i++){const t=i/220,angle=t*Math.PI*7+k*Math.PI,r=4.35*(1-t)+.12;pts.push(new THREE.Vector3(Math.cos(angle)*r,.105+k*.012,Math.sin(angle)*r));}
+  const curve=new THREE.CatmullRomCurve3(pts);
+  const spiral=new THREE.Mesh(new THREE.TubeGeometry(curve,220,.035,5,false),riftSpiralMats[k]);scene.add(spiral);riftSpirals.push(spiral);
+}
+const riftCore=new THREE.Mesh(new THREE.CircleGeometry(.38,32),new THREE.MeshBasicMaterial({color:0xd9a0ff,transparent:true,opacity:.7,blending:THREE.AdditiveBlending,depthWrite:false}));
+riftCore.rotation.x=-Math.PI/2;riftCore.position.y=.13;scene.add(riftCore);
+const riftGlow=new THREE.PointLight(0x8b20e8,42,62,1.65);
 riftGlow.position.set(0,1.1,0);scene.add(riftGlow);
 
 // THE CATHEDRAL OF THE LOST
@@ -327,7 +351,7 @@ for(let i=0;i<4;i++){
   const ring=new THREE.Mesh(new THREE.TorusGeometry(1.18,.055,6,32),altarGlowMat);ring.rotation.x=Math.PI/2;ring.position.set(x,.67,z);scene.add(ring);
   const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(.48,0),altarCrystalMat);crystal.position.set(x,1.35,z);crystal.rotation.y=i*.7;scene.add(crystal);
   const inset=new THREE.Mesh(new THREE.TorusGeometry(.58,.025,5,24),violetSeamMat);inset.rotation.x=Math.PI/2;inset.position.set(x,.69,z);scene.add(inset);
-  obstacles.push({x,z,r:1.35});
+  // Altar platforms are intentionally non-blocking so players can approach them.
 }
 
 // Floating dust / violet motes.
@@ -340,18 +364,12 @@ const motes=new THREE.Points(moteGeo,moteMat);scene.add(motes);
 // Weapon model attached to the camera.
 
 // Browser-native sound design: generated locally with Web Audio, no asset downloads.
-let audioCtx=null, masterGain=null, ambientNodes=[];
-function initAudio(){
-  if(audioCtx)return;
-  const AC=window.AudioContext||window.webkitAudioContext;
-  if(!AC)return;
-  audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.24;masterGain.connect(audioCtx.destination);
-  const drone1=audioCtx.createOscillator(),drone2=audioCtx.createOscillator(),filter=audioCtx.createBiquadFilter(),gain=audioCtx.createGain();
-  drone1.type='sawtooth';drone1.frequency.value=46;drone2.type='sine';drone2.frequency.value=69;
-  filter.type='lowpass';filter.frequency.value=155;gain.gain.value=.12;
-  drone1.connect(filter);drone2.connect(filter);filter.connect(gain);gain.connect(masterGain);
-  drone1.start();drone2.start();ambientNodes=[drone1,drone2,filter,gain];
-}
+let audioCtx=null, masterGain=null;
+// Temporary user-selected soundtrack; Web Audio is retained only for gameplay sound effects.
+const voidMusic=new Audio('https://files.catbox.moe/3qrux3.wav');
+voidMusic.loop=true;voidMusic.preload='auto';voidMusic.volume=.34;
+function startVoidMusic(){const p=voidMusic.play();if(p&&typeof p.catch==='function')p.catch(()=>showMessage('MUSIC UNAVAILABLE // CHECK AUDIO LINK'));}
+function initAudio(){if(audioCtx)return;const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audioCtx=new AC();masterGain=audioCtx.createGain();masterGain.gain.value=.24;masterGain.connect(audioCtx.destination);}
 function tone(freq,duration,type='sine',volume=.15,slide=0){
   if(!audioCtx)return;
   const now=audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
@@ -428,9 +446,9 @@ const BASE_FIRE_INTERVAL=.105; // Automatic fire: approximately 9.5 shots per se
 let currentFireInterval=BASE_FIRE_INTERVAL;
 
 // Shared enemy assets: every wraith reuses the same GPU geometries and materials.
-const enemyBodyMat=new THREE.MeshStandardMaterial({map:shadowTexture,bumpMap:shadowTexture,bumpScale:.045,color:0x8c789d,roughness:.98,metalness:.02,emissive:0x100719});
+const enemyBodyMat=new THREE.MeshStandardMaterial({map:shadowTexture,bumpMap:shadowTexture,bumpScale:.085,color:0x9b88a8,roughness:1,metalness:0,emissive:0x160821,emissiveIntensity:.75});
 const enemyEdgeMat=new THREE.MeshStandardMaterial({color:0x1b1027,roughness:.9,metalness:.05,emissive:0x230b35,emissiveIntensity:.42});
-const enemyEyeMat=new THREE.MeshBasicMaterial({color:0xd9a4ff});
+const enemyEyeMat=new THREE.MeshBasicMaterial({color:0xe7b5ff,transparent:true,opacity:.98,toneMapped:false});
 const enemyGeo={
   torso:new THREE.CapsuleGeometry(.34,1.18,4,8),
   head:new THREE.SphereGeometry(.29,10,8),
@@ -439,8 +457,7 @@ const enemyGeo={
   foreArm:new THREE.CapsuleGeometry(.075,.48,3,6),
   claw:new THREE.ConeGeometry(.075,.32,5),
   shroud:new THREE.ConeGeometry(.48,1.3,7,1),
-  eyeV:new THREE.BoxGeometry(.045,.25,.035),
-  eyeH:new THREE.BoxGeometry(.18,.045,.035)
+  eyeSlash:new THREE.BoxGeometry(.045,.31,.04)
 };
 function makeEnemy(x,z){
   const group=new THREE.Group();
@@ -452,8 +469,9 @@ function makeEnemy(x,z){
   const eyeMarks=[];
   for(const side of [-1,1]){
     const eye=new THREE.Group();
-    const v=new THREE.Mesh(enemyGeo.eyeV,enemyEyeMat),h=new THREE.Mesh(enemyGeo.eyeH,enemyEyeMat);eye.add(v,h);
-    eye.position.set(side*.115,.025,-.255);eye.rotation.z=side*-.12;headPivot.add(eye);eyeMarks.push(eye);
+    const slashA=new THREE.Mesh(enemyGeo.eyeSlash,enemyEyeMat),slashB=new THREE.Mesh(enemyGeo.eyeSlash,enemyEyeMat);
+    slashA.rotation.z=Math.PI/4;slashB.rotation.z=-Math.PI/4;eye.add(slashA,slashB);
+    eye.position.set(side*.115,.025,-.255);eye.rotation.z=side*-.08;headPivot.add(eye);eyeMarks.push(eye);
   }
   const shroud=new THREE.Mesh(enemyGeo.shroud,enemyBodyMat);shroud.position.y=.58;shroud.rotation.x=Math.PI;group.add(shroud);
   const arms=[];
@@ -610,14 +628,15 @@ function shoot(){
   // Impact feedback stays in the HUD; no temporary point light is created.
 }
 function restart(){
+  startVoidMusic();
   for(const e of enemies)scene.remove(e.group);enemies.length=0;
   for(const item of pickups)scene.remove(item.group);pickups.length=0;
   spawnQueue.length=0;spawnQueueTimer=0;for(const t of tracerPool)t.visible=false;health=MAX_HEALTH;ammo=MAG_SIZE;reserve=120;fireBoostTimer=0;damageBoostTimer=0;reloadBoostTimer=0;activeReloadDuration=RELOAD_DURATION;currentFireInterval=BASE_FIRE_INTERVAL;wave=1;score=0;spawnTimer=0;gameOver=false;paused=false;
-  camera.position.set(0,1.7,8);camera.rotation.set(0,0,0);
+  camera.position.set(0,1.7,8);camera.rotation.set(0,0,0);lastSafePlayerPosition.set(0,1.7,8);
   $('gameover-screen').classList.add('hidden');$('pause-screen').classList.add('hidden');$('hud').classList.remove('hidden');
   updateHud();spawnWave();controls.lock();
 }
-$('start-button').addEventListener('click',()=>{initAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();started=true;$('start-screen').classList.add('hidden');$('hud').classList.remove('hidden');spawnWave();controls.lock();});
+$('start-button').addEventListener('click',()=>{initAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();startVoidMusic();started=true;$('start-screen').classList.add('hidden');$('hud').classList.remove('hidden');spawnWave();controls.lock();});
 $('resume-button').addEventListener('click',()=>controls.lock());
 $('restart-button').addEventListener('click',restart);
 $('again-button').addEventListener('click',restart);
@@ -668,7 +687,7 @@ function update(dt){
   chamber.rotation.y+=dt*1.6;
   chamberShell.rotation.z+=dt*(reloadPose>0?9:0);
   // First-person movement with gentle acceleration and gravity.
-  const speed=(keys.ShiftLeft||keys.ShiftRight)?4.35:2.85; // Deliberate survival movement; sprint is still an escape option.
+  const speed=(keys.ShiftLeft||keys.ShiftRight)?9.5:4.5; // Responsive movement with a true escape sprint.
   direction.set(0,0,0);
   if(keys.KeyW)direction.z-=1;if(keys.KeyS)direction.z+=1;if(keys.KeyA)direction.x-=1;if(keys.KeyD)direction.x+=1;
   direction.normalize();
@@ -681,7 +700,14 @@ function update(dt){
   // Resolve each axis independently. The old radial push-out could snap the player
   // between overlapping obstacle circles, which felt like a brief teleport.
   const blockedAt=(x,z)=>{
-    if(Math.hypot(x,z)>arenaRadius-2)return true;
+    const radius=Math.hypot(x,z);
+    if(radius>arenaRadius-2)return true;
+    // Continuous perimeter-wall collider, preserving the four broad gate openings.
+    if(Math.abs(radius-34.2)<1.35){
+      const angle=Math.atan2(z,x),gateAngles=[0,Math.PI/2,Math.PI,-Math.PI/2];
+      const inGate=gateAngles.some(a=>Math.abs(Math.atan2(Math.sin(angle-a),Math.cos(angle-a)))<.205);
+      if(!inGate)return true;
+    }
     for(const o of obstacles){const minDist=Math.max(1.55,o.r||1.55);if(Math.hypot(x-o.x,z-o.z)<minDist)return true;}
     return false;
   };
@@ -689,6 +715,10 @@ function update(dt){
   if(!blockedAt(nextX,p.z))p.x=nextX;
   const nextZ=p.z+velocity.z;
   if(!blockedAt(p.x,nextZ))p.z=nextZ;
+  // Recover from unexpected external position jumps instead of snapping across the arena.
+  const movedSinceSafe=Math.hypot(p.x-lastSafePlayerPosition.x,p.z-lastSafePlayerPosition.z);
+  if(movedSinceSafe>Math.max(1.4,speed*dt*2.8)){p.x=lastSafePlayerPosition.x;p.z=lastSafePlayerPosition.z;}
+  else lastSafePlayerPosition.set(p.x,p.y,p.z);
   // Floating supply drops bob in place and are collected by walking close to them.
   for(let i=pickups.length-1;i>=0;i--){
     const item=pickups[i];item.life-=dt;
@@ -740,8 +770,10 @@ function update(dt){
   }
   if(spawnTimer>0){spawnTimer-=dt;if(spawnTimer<=0)spawnWave();}
   // The Void breathes gently: rift light and drifting motes pulse without flashing.
-  riftGlow.intensity=34+Math.sin(clock.elapsedTime*1.15)*5;
-  purpleLight.intensity=95+Math.sin(clock.elapsedTime*.62)*8;
+  riftGlow.intensity=42+Math.sin(clock.elapsedTime*1.15)*6;
+  purpleLight.intensity=58+Math.sin(clock.elapsedTime*.62)*7;
+  for(let i=0;i<riftSpirals.length;i++)riftSpirals[i].rotation.y+=(i===0?1:-.72)*dt;
+  riftCore.material.opacity=.52+Math.sin(clock.elapsedTime*2.1)*.16;
   moteMat.opacity=.61+Math.sin(clock.elapsedTime*.7)*.07;
   // Ambient motes drift slowly.
   const pos=motes.geometry.attributes.position, arr=pos.array;
