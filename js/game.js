@@ -46,15 +46,38 @@ const boostHud=document.createElement('div');boostHud.id='void-boost-hud';
 Object.assign(boostHud.style,{display:'none',position:'fixed',left:'50%',top:'calc(50% + 24px)',transform:'translateX(-50%)',zIndex:'30',pointerEvents:'none',color:'#d9b5ff',font:'600 11px/1.5 Arial,sans-serif',letterSpacing:'1.5px',textAlign:'center',textShadow:'0 0 8px #8d28d5',whiteSpace:'pre-line'});
 document.body.appendChild(boostHud);
 const weaponHud=document.createElement('div');Object.assign(weaponHud.style,{display:'none',position:'fixed',right:'28px',bottom:'72px',zIndex:'30',pointerEvents:'none',color:'#d9b5ff',font:'700 12px/1.5 Arial,sans-serif',letterSpacing:'1.8px',textAlign:'right',textShadow:'0 0 9px #8d28d5'});document.body.appendChild(weaponHud);
+// The old extra HUD card duplicated ammo/reserve and obscured the original health display.
+// Armor is shown as a slim bar directly above the existing health bar instead.
 const extraHud=document.createElement('div');
-Object.assign(extraHud.style,{display:'none',position:'fixed',left:'24px',bottom:'24px',zIndex:'30',pointerEvents:'none',padding:'9px 12px',border:'1px solid rgba(167,91,220,.48)',borderRadius:'7px',background:'rgba(8,4,15,.72)',color:'#d9c4ed',font:'600 11px/1.45 Arial,sans-serif',letterSpacing:'1px',textShadow:'0 0 7px #542080'});
-document.body.appendChild(extraHud);
+
+const armorHud=document.createElement('div');
+armorHud.id='void-armor-hud';
+Object.assign(armorHud.style,{display:'flex',alignItems:'center',gap:'6px',width:'100%',height:'7px',boxSizing:'border-box',marginBottom:'3px',font:'600 9px/1 Arial,sans-serif',letterSpacing:'.5px',color:'#d9b5ff',textShadow:'0 0 5px #8d28d5'});
+const armorTrack=document.createElement('div');
+Object.assign(armorTrack.style,{height:'4px',flex:'1',background:'rgba(12,7,20,.9)',border:'1px solid rgba(157,91,220,.55)',borderRadius:'3px',overflow:'hidden'});
+const armorFill=document.createElement('div');
+Object.assign(armorFill.style,{height:'100%',width:'0%',background:'linear-gradient(90deg,#6426a0,#c58aff)',boxShadow:'0 0 7px #a84cff'});
+armorTrack.appendChild(armorFill);
+const armorValue=document.createElement('span');armorValue.textContent='0';armorValue.style.minWidth='18px';armorValue.style.textAlign='right';
+armorHud.append(armorTrack,armorValue);
+const existingHealthBar=$('healthbar');
+if(existingHealthBar&&existingHealthBar.parentElement){
+  const healthContainer=existingHealthBar.parentElement;
+  healthContainer.insertBefore(armorHud,existingHealthBar);
+  if(getComputedStyle(healthContainer).position==='static')healthContainer.style.position='relative';
+}
+// Remove the legacy weapon label from the existing HUD if it is still hard-coded in index.html.
+for(const el of document.querySelectorAll('#hud *')){
+  if(el.children.length===0&&/VIOLET-3/i.test(el.textContent||''))el.textContent='';
+}
 const weaponSlotsHud=document.createElement('div');
 Object.assign(weaponSlotsHud.style,{display:'none',position:'fixed',right:'24px',top:'82px',minWidth:'275px',zIndex:'30',pointerEvents:'none',padding:'9px 12px',border:'1px solid rgba(167,91,220,.42)',borderRadius:'7px',background:'rgba(8,4,15,.72)',color:'#d9c4ed',font:'600 10px/1.45 Arial,sans-serif',letterSpacing:'.7px',textShadow:'0 0 7px #542080'});
 document.body.appendChild(weaponSlotsHud);
 const bossHud=document.createElement('div');Object.assign(bossHud.style,{display:'none',position:'fixed',left:'50%',top:'34px',transform:'translateX(-50%)',width:'min(440px,55vw)',zIndex:'31',pointerEvents:'none',textAlign:'center',color:'#e9caff',font:'700 12px Arial,sans-serif',letterSpacing:'2px',textShadow:'0 0 9px #a22cff'});bossHud.innerHTML='<div id="void-boss-name" style="margin-bottom:7px">VOID TITAN</div><div style="height:8px;background:#160b20;border:1px solid #8e35c4"><div id="void-boss-health" style="height:100%;width:100%;background:linear-gradient(90deg,#542080,#df8aff);"></div></div>';document.body.appendChild(bossHud);
 
 const controls = new PointerLockControls(camera, renderer.domElement);
+// Slightly reduce mouse-look sensitivity to avoid abrupt camera swings from small mouse movements.
+controls.pointerSpeed = 0.72;
 const clock = new THREE.Clock();
 const raycaster = new THREE.Raycaster();
 const keys = {};
@@ -71,8 +94,8 @@ const weaponStates={
 };
 const weaponDefs={
   rifle:{name:'DVRK ENERGY RIFLE',mag:30,interval:.105,reload:.95,damage:30,head:70,unlock:1,capacity:120},
-  shotgun:{name:'VOIDBREAKER SHOTGUN',mag:5,interval:.82,reload:1.45,damage:10,head:15,unlock:5,capacity:25},
-  smg:{name:'NIGHTFALL SMG',mag:50,interval:.075,reload:1.1,damage:12,head:25,unlock:10,capacity:200},
+  shotgun:{name:'VOIDBREAKER SHOTGUN',mag:5,interval:.82,reload:1.45,damage:16,head:24,unlock:5,capacity:25},
+  smg:{name:'NIGHTFALL SMG',mag:50,interval:.075,reload:1.1,damage:20,head:40,unlock:10,capacity:200},
   rocket:{name:'RIFTMAKER ROCKET LAUNCHER',mag:1,interval:1.25,reload:1.8,damage:420,head:420,unlock:20,capacity:4}
 };
 const weaponOrder=['rifle','shotgun','smg','rocket'];
@@ -371,7 +394,6 @@ for(let i=0;i<4;i++){
   const base=new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.72,.48,12),stoneDarkMat);base.position.set(x,.24,z);scene.add(base);
   const top=new THREE.Mesh(new THREE.CylinderGeometry(1.35,1.5,.18,12),altarTopMat);top.position.set(x,.55,z);scene.add(top);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(1.18,.055,6,32),altarGlowMat);ring.rotation.x=Math.PI/2;ring.position.set(x,.67,z);scene.add(ring);
-  const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(.48,0),altarCrystalMat);crystal.position.set(x,1.35,z);crystal.rotation.y=i*.7;scene.add(crystal);
   const inset=new THREE.Mesh(new THREE.TorusGeometry(.58,.025,5,24),violetSeamMat);inset.rotation.x=Math.PI/2;inset.position.set(x,.69,z);scene.add(inset);
   // Altar platforms are intentionally non-blocking so players can approach them.
 }
@@ -624,22 +646,31 @@ function spawnPickup(type,x,z){
 function dropPickup(x,z,guaranteed=false){
   // Eclipse is deliberately extraordinary: roughly 1 drop per 400 enemy defeats.
   if(!guaranteed&&Math.random()<.0025){spawnPickup('eclipse',x,z);return;}
-  if(!guaranteed&&Math.random()>.24)return;
+  if(!guaranteed&&Math.random()>.34)return;
   const roll=Math.random();
   let type;
-  if(guaranteed){type=roll<.38?'ammo':roll<.59?'health':roll<.69?'armor':roll<.80?'fire':roll<.91?'damage':'reload';}
-  else type=roll<.38?'ammo':roll<.59?'health':roll<.68?'armor':roll<.79?'fire':roll<.90?'damage':'reload';
+  if(guaranteed){type=roll<.48?'ammo':roll<.65?'health':roll<.75?'armor':roll<.84?'fire':roll<.93?'damage':'reload';}
+  else type=roll<.48?'ammo':roll<.65?'health':roll<.75?'armor':roll<.84?'fire':roll<.93?'damage':'reload';
   const a=Math.random()*Math.PI*2,r=.8+Math.random()*1.1;
   spawnPickup(type,x+Math.cos(a)*r,z+Math.sin(a)*r);
 }
 function collectPickup(pickup){
   const type=pickup.type;
   if(type==='ammo'){
-    const capacity=weaponDefs[activeWeapon].capacity;
-    const gained=Math.min(weaponDefs[activeWeapon].mag*2,capacity-reserve);
-    reserve+=Math.max(0,gained);
-    if(gained<=0){showMessage('AMMO STOCK FULL');return false;}
-    showMessage(`AMMO CACHE // +${gained}`);
+    // A cache services every acquired weapon, so switching weapons never strands the player.
+    weaponStates[activeWeapon].ammo=ammo;weaponStates[activeWeapon].reserve=reserve;
+    const gains={rifle:60,shotgun:10,smg:100,rocket:2};
+    let total=0;const details=[];
+    for(const key of weaponOrder){
+      const state=weaponStates[key];if(!state.unlocked)continue;
+      const cap=weaponDefs[key].capacity;
+      const gained=Math.min(gains[key],Math.max(0,cap-state.reserve));
+      state.reserve+=gained;total+=gained;
+      if(gained)details.push(`${key.toUpperCase()} +${gained}`);
+    }
+    reserve=weaponStates[activeWeapon].reserve;ammo=weaponStates[activeWeapon].ammo;
+    if(total<=0){showMessage('ALL WEAPON AMMO FULL');return false;}
+    showMessage(`AMMO CACHE // ${details.join(' · ')}`);
   }else if(type==='health'){
     const gained=Math.min(35,maxHealth-health);health+=gained;
     if(gained<=0){showMessage('HEALTH ALREADY FULL');return false;}
@@ -672,7 +703,8 @@ function spawnWave(){
     spawnQueue.push({x:Math.cos(a)*r,z:Math.sin(a)*r});
   }
   spawnQueueTimer=.18;
-  showMessage(`WAVE ${wave} // THEY FOUND YOU`);
+  const damageTier=Math.floor(wave/10);
+  showMessage(damageTier>0&&wave%10===0?`WAVE ${wave} // WEAPON DAMAGE +${damageTier*15}%`:`WAVE ${wave} // THEY FOUND YOU`);
   $('wave').textContent=wave;
 }
 function showMessage(text){
@@ -685,6 +717,9 @@ function updateHud(){
   reserve=Math.max(0,Math.floor(Number.isFinite(reserve)?reserve:0));
   $('health').textContent=Math.ceil(health);
   $('healthbar').style.width=(health/maxHealth*100)+'%';
+  armorFill.style.width=Math.min(100,armor/100*100)+'%';
+  armorValue.textContent=Math.floor(armor);
+  armorHud.style.opacity=armor>0?'1':'.68';
   $('ammo').textContent=ammo;$('reserve').textContent=reserve;
   if(weaponStates[activeWeapon]){weaponStates[activeWeapon].ammo=ammo;weaponStates[activeWeapon].reserve=reserve;}
   weaponHud.textContent=`${weaponDefs[activeWeapon].name}  //  [${weaponOrder.indexOf(activeWeapon)+1}]`;
@@ -692,7 +727,6 @@ function updateHud(){
   if(boss){bossHud.style.display='block';$('void-boss-health').style.width=Math.max(0,boss.hp/boss.maxHp*100)+'%';}
   else if(!bossWaveActive)bossHud.style.display='none';
   if(boostHud)boostHud.textContent=[fireBoostTimer>0?`FIRE RATE ${fireBoostTimer.toFixed(1)}s`:'',damageBoostTimer>0?`VOID DAMAGE ${damageBoostTimer.toFixed(1)}s`:'',reloadBoostTimer>0?`QUICKLOAD ${reloadBoostTimer.toFixed(1)}s`:'' ].filter(Boolean).join('  //  ');
-  if(extraHud)extraHud.innerHTML=`<div>MAX HP <b>${maxHealth}</b> &nbsp; ARMOR <b>${armor}</b></div><div style="margin-top:4px">MAG <b>${ammo}/${weaponDefs[activeWeapon].mag}</b> &nbsp; RESERVE <b>${reserve}</b></div>`;
   if(weaponSlotsHud)weaponSlotsHud.innerHTML=weaponOrder.map((key,i)=>{const d=weaponDefs[key],st=weaponStates[key];return `<div style="opacity:${st.unlocked?1:.48};color:${activeWeapon===key?'#f0d7ff':'#b99acb'};margin:3px 0">${i+1} · ${d.name} <span style="float:right">${st.unlocked?`${key===activeWeapon?ammo:st.ammo}/${key===activeWeapon?reserve:st.reserve}`:`WAVE ${d.unlock}`}</span></div>`;}).join('');
 }
 function damagePlayer(amount){
@@ -731,30 +765,36 @@ function shoot(){
   ammo--;shootCooldown=activeWeapon==='rifle'&&fireBoostTimer>0?BASE_FIRE_INTERVAL*.62:weaponDefs[activeWeapon].interval*(fireBoostTimer>0?.62:1);weaponStates[activeWeapon].ammo=ammo;updateHud();
   muzzleFlash.visible=true;muzzleCore.visible=true;muzzleFlashTimer=.055;weapon.position.z=-.68;
   const pelletCount=activeWeapon==='shotgun'?8:1;
-  const spread=activeWeapon==='shotgun'?.105:0;
+  const spread=activeWeapon==='shotgun'?.17:0;
   const hitDamage=new Map();
   let firstImpact=null;
+  const targets=[];
+  for(const e of enemies)if(!e.dead&&e.group.visible)e.group.traverse(o=>{if(o.isMesh)targets.push(o);});
   for(let pellet=0;pellet<pelletCount;pellet++){
     const aim=new THREE.Vector2(
       pelletCount>1?(Math.random()-.5)*spread:0,
       pelletCount>1?(Math.random()-.5)*spread:0
     );
     raycaster.setFromCamera(aim,camera);
-    const targets=[];
-    for(const e of enemies)if(!e.dead&&e.group.visible)e.group.traverse(o=>{if(o.isMesh)targets.push(o);});
     const hits=raycaster.intersectObjects(targets,false);
     if(!hits.length)continue;
     if(!firstImpact)firstImpact=hits[0].point.clone();
-    const obj=hits[0].object;
-    const enemy=enemies.find(e=>{let node=obj;while(node&&node!==e.group)node=node.parent;return node===e.group;});
-    if(!enemy)continue;
-    let isHeadshot=false,node=obj;
-    while(node&&node!==enemy.group){if(node===enemy.headPivot){isHeadshot=true;break;}node=node.parent;}
-    const def=weaponDefs[activeWeapon];
-    const baseDamage=isHeadshot?def.head:def.damage;
-    const damage=Math.round(baseDamage*(damageBoostTimer>0?1.6:1));
-    const current=hitDamage.get(enemy)||{damage:0,headshot:false};
-    current.damage+=damage;current.headshot=current.headshot||isHeadshot;hitDamage.set(enemy,current);
+    // Shotgun rays penetrate: each ray can damage one surface hit per enemy along its path.
+    const hitThisRay=new Set();
+    for(const hit of hits){
+      const obj=hit.object;
+      const enemy=enemies.find(e=>{let node=obj;while(node&&node!==e.group)node=node.parent;return node===e.group;});
+      if(!enemy||hitThisRay.has(enemy))continue;
+      hitThisRay.add(enemy);
+      let isHeadshot=false,node=obj;
+      while(node&&node!==enemy.group){if(node===enemy.headPivot){isHeadshot=true;break;}node=node.parent;}
+      const def=weaponDefs[activeWeapon];
+      const baseDamage=isHeadshot?def.head:def.damage;
+      const waveDamageMultiplier=1+Math.floor(wave/10)*.15;
+      const damage=Math.round(baseDamage*waveDamageMultiplier*(damageBoostTimer>0?1.6:1));
+      const current=hitDamage.get(enemy)||{damage:0,headshot:false};
+      current.damage+=damage;current.headshot=current.headshot||isHeadshot;hitDamage.set(enemy,current);
+    }
   }
   const muzzleWorld=new THREE.Vector3();weapon.localToWorld(muzzleWorld.set(0,.02,-.91));
   const aimEnd=firstImpact||camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(28));
@@ -810,8 +850,8 @@ function addGameGuide(screenId,titleText){
   panel.innerHTML=`<div style="font-weight:800;letter-spacing:2px;color:#d7a7ff;margin-bottom:8px">${titleText}</div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
     <div><b style="color:#c58aff">CONTROLS</b><br>WASD move · Mouse aim · Left click fire<br>Shift sprint · Space jump · R reload<br>E interact with altar · Esc pause<br>1–4 switch to an acquired weapon</div>
-    <div><b style="color:#c58aff">WEAPONS / UNLOCKS</b><br>1 Dvrk Energy Rifle — starting weapon; 30 mag; 30 body / 70 head damage<br>2 Voidbreaker Shotgun — wave 5; 5 shells; 8 pellets × 10 body / 15 head damage<br>3 Nightfall SMG — wave 10; 50 mag; 12 body / 25 head damage<br>4 Riftmaker Rocket Launcher — wave 20; 1 rocket / 4 reserve; 420 max blast damage, 11m radius<br><span style="opacity:.8">Reach the matching altar and press E to acquire each weapon.</span></div>
-    <div><b style="color:#c58aff">DROPS / SURVIVAL</b><br>Health: restore up to 35 HP. Max HP +5 after every cleared wave; no automatic healing.<br>Armor: +100 armor; absorbs incoming damage before health.<br>Ammo: replenishes the currently equipped weapon.<br>Rapid Fire, Damage Boost, Quickload: 15-second effects; dropped boosts expire after 15 seconds.<br>Eclipse: exceptionally rare; banishes active enemies.</div>
+    <div><b style="color:#c58aff">WEAPONS / UNLOCKS</b><br>1 Dvrk Energy Rifle — starting weapon; 30 mag; 30 body / 70 head damage<br>2 Voidbreaker Shotgun — wave 5; 5 shells; wide 8-ray spread with penetration; 16 body / 24 head per hit<br>3 Nightfall SMG — wave 10; 50 mag; 20 body / 40 head damage<br>4 Riftmaker Rocket Launcher — wave 20; 1 rocket / 4 reserve; 420 max blast damage, 11m radius<br><span style="opacity:.8">Reach the matching altar and press E to acquire each weapon.</span></div>
+    <div><b style="color:#c58aff">DROPS / SURVIVAL</b><br>Health: restore up to 35 HP. Max HP +5 after every cleared wave; no automatic healing.<br>Armor: +100 armor; absorbs incoming damage before health.<br>Ammo: replenishes reserve ammo for every unlocked weapon. Weapon damage rises 15% every 10 waves from wave 10 onward (rockets excluded).<br>Rapid Fire, Damage Boost, Quickload: 15-second effects; dropped boosts expire after 15 seconds.<br>Eclipse: exceptionally rare; banishes active enemies.</div>
   </div>`;
   screen.appendChild(panel);
 }
@@ -832,10 +872,10 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keyup',e=>keys[e.code]=false);
 document.addEventListener('mousedown',e=>{if(e.button===0&&controls.isLocked){isFiring=true;shoot();}});
 document.addEventListener('mouseup',e=>{if(e.button===0)isFiring=false;});
-window.addEventListener('blur',()=>{isFiring=false;});
-controls.addEventListener('lock',()=>{paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';extraHud.style.display='block';weaponSlotsHud.style.display='block';updateHud();});
+window.addEventListener('blur',()=>{isFiring=false;for(const key in keys)keys[key]=false;});
+controls.addEventListener('lock',()=>{for(const el of document.querySelectorAll('#hud *'))if(el.children.length===0&&/VIOLET-3/i.test(el.textContent||''))el.textContent='';paused=false;lastSafePlayerPosition.copy(controls.getObject().position);$('pause-screen').classList.add('hidden');crosshair.style.display='block';boostHud.style.display='block';weaponHud.style.display='block';weaponSlotsHud.style.display='block';updateHud();});
 controls.addEventListener('unlock',()=>{
-  isFiring=false;crosshair.style.display='none';boostHud.style.display='none';weaponHud.style.display='none';extraHud.style.display='none';weaponSlotsHud.style.display='none';
+  isFiring=false;for(const key in keys)keys[key]=false;crosshair.style.display='none';boostHud.style.display='none';weaponHud.style.display='none';extraHud.style.display='none';weaponSlotsHud.style.display='none';
   if(started&&!gameOver){paused=true;$('pause-screen').classList.remove('hidden');}
 });
 window.addEventListener('resize',()=>{
