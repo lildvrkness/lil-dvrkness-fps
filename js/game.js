@@ -21,22 +21,18 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.28;
 $('game').prepend(renderer.domElement);
 
-// Lightweight HUD overlays are created here so the existing HTML does not need editing.
-const crosshair=document.createElement('div');
-crosshair.id='void-crosshair';
-crosshair.innerHTML='<i></i><i></i><i></i><i></i><b></b>';
-Object.assign(crosshair.style,{display:'none',position:'fixed',left:'50%',top:'50%',width:'22px',height:'22px',transform:'translate(-50%,-50%)',zIndex:'30',pointerEvents:'none',filter:'drop-shadow(0 0 4px #b85aff)'});
-for(const child of crosshair.children)Object.assign(child.style,{position:'absolute',display:'block',background:'#ead7ff',boxShadow:'0 0 5px #a43dff'});
-Object.assign(crosshair.children[0].style,{width:'2px',height:'6px',left:'10px',top:'0'});
-Object.assign(crosshair.children[1].style,{width:'2px',height:'6px',left:'10px',bottom:'0'});
-Object.assign(crosshair.children[2].style,{width:'6px',height:'2px',left:'0',top:'10px'});
-Object.assign(crosshair.children[3].style,{width:'6px',height:'2px',right:'0',top:'10px'});
-Object.assign(crosshair.children[4].style,{width:'3px',height:'3px',borderRadius:'50%',left:'9.5px',top:'9.5px'});
-document.body.appendChild(crosshair);
+// Use the crosshair already present in index.html; the previous injected overlay
+// duplicated it and left the original HUD reticle near the bottom of the screen.
+const crosshair = document.querySelector('#hud .crosshair');
+if (crosshair) {
+  Object.assign(crosshair.style, {
+    position: 'fixed', left: '50%', top: '50%', bottom: 'auto',
+    transform: 'translate(-50%, -50%)', zIndex: '30', pointerEvents: 'none'
+  });
+}
 const boostHud=document.createElement('div');boostHud.id='void-boost-hud';
 Object.assign(boostHud.style,{display:'none',position:'fixed',left:'50%',top:'calc(50% + 24px)',transform:'translateX(-50%)',zIndex:'30',pointerEvents:'none',color:'#d9b5ff',font:'600 11px/1.5 Arial,sans-serif',letterSpacing:'1.5px',textAlign:'center',textShadow:'0 0 8px #8d28d5',whiteSpace:'pre-line'});
 document.body.appendChild(boostHud);
-
 
 const controls = new PointerLockControls(camera, renderer.domElement);
 const clock = new THREE.Clock();
@@ -45,7 +41,7 @@ const keys = {};
 let started = false, paused = false, gameOver = false;
 let health = 100, ammo = 30, reserve = 120, wave = 1, score = 0;
 const MAG_SIZE = 30, MAX_HEALTH = 100;
-let fireBoostTimer = 0, damageBoostTimer = 0;
+let fireBoostTimer = 0, damageBoostTimer = 0, reloadBoostTimer = 0;
 const pickups = [];
 let shootCooldown = 0, reloadTimer = 0, spawnTimer = 0, messageTimer = 0;
 let spawnQueue = [], spawnQueueTimer = 0, muzzleFlashTimer = 0, tracerCursor = 0;
@@ -93,10 +89,46 @@ function makeStoneTexture(){
 // Build the shared texture before creating any materials that use it.
 const stoneTexture=makeStoneTexture();
 
+// Shared procedural floor atlas: large worn flagstones with chipped seams and hairline cracks.
+function makeFloorTexture(){
+  const c=document.createElement('canvas');c.width=512;c.height=512;
+  const ctx=c.getContext('2d');ctx.fillStyle='#09070f';ctx.fillRect(0,0,512,512);
+  const cols=5,rows=5,cw=512/cols,ch=512/rows;
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const ox=(y%2)*-cw*.5,px=x*cw+ox,py=y*ch;
+    const n=34+Math.floor(Math.random()*17);
+    ctx.fillStyle=`rgb(${n},${n-2},${n+7})`;ctx.fillRect(px+3,py+3,cw-6,ch-6);
+    ctx.strokeStyle='rgba(2,1,7,.9)';ctx.lineWidth=5;ctx.strokeRect(px+3,py+3,cw-6,ch-6);
+    ctx.strokeStyle='rgba(150,112,174,.13)';ctx.lineWidth=1;ctx.strokeRect(px+7,py+7,cw-14,ch-14);
+    for(let k=0;k<95;k++){
+      const gx=px+8+Math.random()*(cw-16),gy=py+8+Math.random()*(ch-16);
+      ctx.fillStyle=Math.random()>.5?'rgba(190,165,205,.07)':'rgba(0,0,0,.16)';ctx.fillRect(gx,gy,1+Math.random()*2,1+Math.random()*2);
+    }
+    if(Math.random()<.8){
+      let fx=px+cw*(.2+Math.random()*.6),fy=py+ch*(.2+Math.random()*.45);
+      ctx.beginPath();ctx.moveTo(fx,fy);
+      for(let k=0;k<4;k++){fx+=(Math.random()-.5)*19;fy+=5+Math.random()*13;ctx.lineTo(fx,fy);}
+      ctx.strokeStyle='rgba(3,1,9,.72)';ctx.lineWidth=1.5;ctx.stroke();
+    }
+  }
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(11,11);t.colorSpace=THREE.SRGBColorSpace;
+  t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());return t;
+}
+function makeShadowTexture(){
+  const c=document.createElement('canvas');c.width=256;c.height=256;const ctx=c.getContext('2d');
+  ctx.fillStyle='#100b18';ctx.fillRect(0,0,256,256);
+  for(let i=0;i<5200;i++){const a=Math.random()*.12;ctx.fillStyle=Math.random()>.5?`rgba(125,76,151,${a})`:`rgba(0,0,0,${a*1.8})`;ctx.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*3,1+Math.random()*3);}
+  // Fine, subdued violet fissures are baked into the shared map rather than added as meshes.
+  for(let i=0;i<18;i++){let x=Math.random()*256,y=Math.random()*256;ctx.beginPath();ctx.moveTo(x,y);for(let k=0;k<4;k++){x+=(Math.random()-.5)*18;y+=(Math.random()-.5)*20;ctx.lineTo(x,y);}ctx.strokeStyle='rgba(105,35,151,.24)';ctx.lineWidth=.8;ctx.stroke();}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;
+}
+const floorTexture=makeFloorTexture();
+const shadowTexture=makeShadowTexture();
+
 // Restore the courtyard floor, ritual rings, and central Void opening.
 const floor=new THREE.Mesh(
   new THREE.CircleGeometry(48,96),
-  new THREE.MeshStandardMaterial({color:0x17121e,roughness:.92,metalness:.16,emissive:0x08040e})
+  new THREE.MeshStandardMaterial({map:floorTexture,bumpMap:floorTexture,bumpScale:.075,color:0xaaa0b3,roughness:.96,metalness:.08,emissive:0x05030a})
 );
 floor.rotation.x=-Math.PI/2;scene.add(floor);
 const outerRim=new THREE.Mesh(new THREE.TorusGeometry(43,.18,8,160),new THREE.MeshBasicMaterial({color:0x42105f,transparent:true,opacity:.72}));
@@ -283,8 +315,23 @@ for(let i=0;i<16;i++){
   flame.position.set(candle.position.x,.58,candle.position.z);scene.add(flame);
 }
 
+// Four Void altars sit at the edge of the courtyard. These are visual stations
+// reserved for future weapon, armor, and ability purchases.
+const altarTopMat=new THREE.MeshStandardMaterial({color:0x171020,roughness:.55,metalness:.55,emissive:0x160922,emissiveIntensity:.5});
+const altarGlowMat=new THREE.MeshBasicMaterial({color:0x9d43e8,transparent:true,opacity:.78});
+const altarCrystalMat=new THREE.MeshStandardMaterial({color:0x32104a,emissive:0x7a22ba,emissiveIntensity:1.15,metalness:.45,roughness:.28});
+for(let i=0;i<4;i++){
+  const a=i*Math.PI/2, x=Math.cos(a)*40.6, z=Math.sin(a)*40.6;
+  const base=new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.72,.48,12),stoneDarkMat);base.position.set(x,.24,z);scene.add(base);
+  const top=new THREE.Mesh(new THREE.CylinderGeometry(1.35,1.5,.18,12),altarTopMat);top.position.set(x,.55,z);scene.add(top);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(1.18,.055,6,32),altarGlowMat);ring.rotation.x=Math.PI/2;ring.position.set(x,.67,z);scene.add(ring);
+  const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(.48,0),altarCrystalMat);crystal.position.set(x,1.35,z);crystal.rotation.y=i*.7;scene.add(crystal);
+  const inset=new THREE.Mesh(new THREE.TorusGeometry(.58,.025,5,24),violetSeamMat);inset.rotation.x=Math.PI/2;inset.position.set(x,.69,z);scene.add(inset);
+  obstacles.push({x,z,r:1.35});
+}
+
 // Floating dust / violet motes.
-const moteCount=180, motePositions=new Float32Array(moteCount*3), moteSizes=new Float32Array(moteCount);
+const moteCount=110, motePositions=new Float32Array(moteCount*3), moteSizes=new Float32Array(moteCount);
 for(let i=0;i<moteCount;i++){motePositions[i*3]=(Math.random()-.5)*75;motePositions[i*3+1]=Math.random()*13;motePositions[i*3+2]=(Math.random()-.5)*75;moteSizes[i]=Math.random();}
 const moteGeo=new THREE.BufferGeometry();moteGeo.setAttribute('position',new THREE.BufferAttribute(motePositions,3));
 const moteMat=new THREE.PointsMaterial({color:0xc184ff,size:.09,transparent:true,opacity:.68,depthWrite:false,blending:THREE.AdditiveBlending});
@@ -376,12 +423,13 @@ const thumbPad=new THREE.Mesh(new THREE.SphereGeometry(.034,8,7),gloveTrimMat);
 thumbPad.position.set(-.13,-.185,-.015);weapon.add(thumbPad);
 let recoilKick=0, weaponBob=0, reloadAnim=0;
 const RELOAD_DURATION=.95;
+let activeReloadDuration=RELOAD_DURATION;
 const BASE_FIRE_INTERVAL=.105; // Automatic fire: approximately 9.5 shots per second.
 let currentFireInterval=BASE_FIRE_INTERVAL;
 
 // Shared enemy assets: every wraith reuses the same GPU geometries and materials.
-const enemyBodyMat=new THREE.MeshStandardMaterial({color:0x08050d,roughness:1,metalness:0,emissive:0x1b0b29});
-const enemyEdgeMat=new THREE.MeshBasicMaterial({color:0x40105f});
+const enemyBodyMat=new THREE.MeshStandardMaterial({map:shadowTexture,bumpMap:shadowTexture,bumpScale:.045,color:0x8c789d,roughness:.98,metalness:.02,emissive:0x100719});
+const enemyEdgeMat=new THREE.MeshStandardMaterial({color:0x1b1027,roughness:.9,metalness:.05,emissive:0x230b35,emissiveIntensity:.42});
 const enemyEyeMat=new THREE.MeshBasicMaterial({color:0xd9a4ff});
 const enemyGeo={
   torso:new THREE.CapsuleGeometry(.34,1.18,4,8),
@@ -418,17 +466,19 @@ function makeEnemy(x,z){
     arms.push(pivot);
   }
   group.position.set(x,0,z);scene.add(group);
-  const enemy={group,hp:100,speed:2.45+Math.random()*.28+Math.min(wave*.035,.45),attack:.9+Math.random()*.8,phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,headPivot,arms,shroud,eyeMarks};
+  const enemy={group,hp:100,speed:2.8+Math.random()*.35+Math.min(wave*.05,.65),attack:.9+Math.random()*.8,phase:Math.random()*6,dead:false,state:'stalk',windup:0,lunge:0,torso,headPivot,arms,shroud,eyeMarks};
   enemies.push(enemy);return enemy;
 }
 const pickupGeo={core:new THREE.OctahedronGeometry(.28,0),ring:new THREE.TorusGeometry(.42,.035,6,18)};
 const pickupMats={
   ammo:new THREE.MeshBasicMaterial({color:0x9f62ff}),health:new THREE.MeshBasicMaterial({color:0x55e6a5}),
-  fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6})
+  fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6}),
+  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),eclipse:new THREE.MeshBasicMaterial({color:0x160b24})
 };
 const pickupRingMats={
   ammo:new THREE.MeshBasicMaterial({color:0x9f62ff}),health:new THREE.MeshBasicMaterial({color:0x55e6a5}),
-  fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6})
+  fire:new THREE.MeshBasicMaterial({color:0xe2a4ff}),damage:new THREE.MeshBasicMaterial({color:0xff6bd6}),
+  reload:new THREE.MeshBasicMaterial({color:0xffd18a}),eclipse:new THREE.MeshBasicMaterial({color:0xe2b5ff})
 };
 function spawnPickup(type,x,z){
   const group=new THREE.Group();
@@ -438,11 +488,13 @@ function spawnPickup(type,x,z){
   pickups.push({type,group,core,ring,phase:Math.random()*Math.PI*2,life:42});
 }
 function dropPickup(x,z,guaranteed=false){
+  // Eclipse is deliberately extraordinary: roughly 1 drop per 400 enemy defeats.
+  if(!guaranteed&&Math.random()<.0025){spawnPickup('eclipse',x,z);return;}
   if(!guaranteed&&Math.random()>.24)return;
   const roll=Math.random();
   let type;
-  if(guaranteed){type=roll<.48?'ammo':roll<.72?'health':roll<.86?'fire':'damage';}
-  else type=roll<.43?'ammo':roll<.68?'health':roll<.84?'fire':'damage';
+  if(guaranteed){type=roll<.43?'ammo':roll<.65?'health':roll<.79?'fire':roll<.92?'damage':'reload';}
+  else type=roll<.40?'ammo':roll<.64?'health':roll<.80?'fire':roll<.92?'damage':'reload';
   const a=Math.random()*Math.PI*2,r=.8+Math.random()*1.1;
   spawnPickup(type,x+Math.cos(a)*r,z+Math.sin(a)*r);
 }
@@ -461,8 +513,15 @@ function collectPickup(pickup){
     showMessage('RAPID VOID // 15 SECONDS');
   }else if(type==='damage'){
     damageBoostTimer=15;showMessage('VOID OVERCHARGE // 15 SECONDS');
+  }else if(type==='reload'){
+    reloadBoostTimer=15;showMessage('QUICKLOAD // 15 SECONDS');
+  }else if(type==='eclipse'){
+    let banished=0;
+    for(const enemy of enemies){if(!enemy.dead){enemy.dead=true;enemy.group.visible=false;banished++;score+=100;}}
+    spawnQueue.length=0;spawnQueueTimer=0;
+    showMessage(`ECLIPSE // ${banished} ENTITIES BANISHED`);sfx('banish');
   }
-  tone(type==='health'?620:440,.22,'sine',.12,260);
+  tone(type==='health'?620:type==='eclipse'?90:440,.22,'sine',.12,260);
   updateHud();scene.remove(pickup.group);return true;
 }
 
@@ -484,7 +543,7 @@ function updateHud(){
   $('health').textContent=Math.max(0,Math.ceil(health));
   $('healthbar').style.width=Math.max(0,health)+'%';
   $('ammo').textContent=ammo;$('reserve').textContent=reserve;
-  if(boostHud)boostHud.textContent=[fireBoostTimer>0?`FIRE RATE ${fireBoostTimer.toFixed(1)}s`:'',damageBoostTimer>0?`VOID DAMAGE ${damageBoostTimer.toFixed(1)}s`:'' ].filter(Boolean).join('  //  ');
+  if(boostHud)boostHud.textContent=[fireBoostTimer>0?`FIRE RATE ${fireBoostTimer.toFixed(1)}s`:'',damageBoostTimer>0?`VOID DAMAGE ${damageBoostTimer.toFixed(1)}s`:'',reloadBoostTimer>0?`QUICKLOAD ${reloadBoostTimer.toFixed(1)}s`:'' ].filter(Boolean).join('  //  ');
 }
 function damagePlayer(amount){
   sfx('hurt');health-=amount;$('hurt-flash').style.opacity=.8;setTimeout(()=>$('hurt-flash').style.opacity=0,110);
@@ -497,7 +556,8 @@ function endGame(){
 function reload(){
   if(reloadTimer>0||ammo===MAG_SIZE||reserve<=0||!started||paused||gameOver)return;
   isFiring=false;
-  reloadTimer=RELOAD_DURATION;reloadAnim=RELOAD_DURATION;sfx('reload');showMessage('RELOADING');
+  activeReloadDuration=reloadBoostTimer>0?.34:RELOAD_DURATION;
+  reloadTimer=activeReloadDuration;reloadAnim=activeReloadDuration;sfx('reload');showMessage(reloadBoostTimer>0?'QUICK RELOAD':'RELOADING');
 }
 // Reusable tracer pool prevents geometry/material allocation on every automatic shot.
 const tracerGeo=new THREE.CylinderGeometry(.018,.026,1,6,1,true);
@@ -552,7 +612,7 @@ function shoot(){
 function restart(){
   for(const e of enemies)scene.remove(e.group);enemies.length=0;
   for(const item of pickups)scene.remove(item.group);pickups.length=0;
-  spawnQueue.length=0;spawnQueueTimer=0;for(const t of tracerPool)t.visible=false;health=MAX_HEALTH;ammo=MAG_SIZE;reserve=120;fireBoostTimer=0;damageBoostTimer=0;currentFireInterval=BASE_FIRE_INTERVAL;wave=1;score=0;spawnTimer=0;gameOver=false;paused=false;
+  spawnQueue.length=0;spawnQueueTimer=0;for(const t of tracerPool)t.visible=false;health=MAX_HEALTH;ammo=MAG_SIZE;reserve=120;fireBoostTimer=0;damageBoostTimer=0;reloadBoostTimer=0;activeReloadDuration=RELOAD_DURATION;currentFireInterval=BASE_FIRE_INTERVAL;wave=1;score=0;spawnTimer=0;gameOver=false;paused=false;
   camera.position.set(0,1.7,8);camera.rotation.set(0,0,0);
   $('gameover-screen').classList.add('hidden');$('pause-screen').classList.add('hidden');$('hud').classList.remove('hidden');
   updateHud();spawnWave();controls.lock();
@@ -585,14 +645,15 @@ function update(dt){
   shootCooldown=Math.max(0,shootCooldown-dt);
   if(fireBoostTimer>0){fireBoostTimer=Math.max(0,fireBoostTimer-dt);if(fireBoostTimer===0)currentFireInterval=BASE_FIRE_INTERVAL;}
   if(damageBoostTimer>0)damageBoostTimer=Math.max(0,damageBoostTimer-dt);
-  if(fireBoostTimer>0||damageBoostTimer>0||boostHud.textContent)updateHud();
+  if(reloadBoostTimer>0)reloadBoostTimer=Math.max(0,reloadBoostTimer-dt);
+  if(fireBoostTimer>0||damageBoostTimer>0||reloadBoostTimer>0||boostHud.textContent)updateHud();
   if(isFiring&&shootCooldown<=0&&reloadTimer<=0)shoot();
   if(muzzleFlashTimer>0){muzzleFlashTimer-=dt;if(muzzleFlashTimer<=0){muzzleFlash.visible=false;muzzleCore.visible=false;}}
   if(spawnQueue.length){spawnQueueTimer-=dt;if(spawnQueueTimer<=0){const next=spawnQueue.shift();makeEnemy(next.x,next.z);spawnQueueTimer=.42;}}
   for(const tracer of tracerPool){if(tracer.visible){tracer.userData.life-=dt;if(tracer.userData.life<=0)tracer.visible=false;}}
   if(reloadTimer>0){reloadTimer-=dt;if(reloadTimer<=0){reloadTimer=0;const n=Math.min(MAG_SIZE-ammo,reserve);ammo+=n;reserve-=n;updateHud();showMessage('LOADED');}}
   reloadAnim=Math.max(0,reloadAnim-dt);
-  const reloadPhase=1-reloadAnim/RELOAD_DURATION;
+  const reloadPhase=1-reloadAnim/activeReloadDuration;
   const reloadPose=Math.sin(Math.PI*THREE.MathUtils.clamp(reloadPhase,0,1));
   if(messageTimer>0){messageTimer-=dt;if(messageTimer<=0)$('message').style.opacity=0;}
   recoilKick=Math.max(0,recoilKick-dt*1.15);
@@ -613,11 +674,21 @@ function update(dt){
   direction.normalize();
   const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;forward.normalize();
   const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
-  velocity.x=0;velocity.z=0;
-  velocity.addScaledVector(forward,-direction.z*speed*dt*9);
-  velocity.addScaledVector(right,direction.x*speed*dt*9);
-  controls.getObject().position.add(velocity);
+  velocity.set(0,0,0);
+  velocity.addScaledVector(forward,-direction.z*speed*dt);
+  velocity.addScaledVector(right,direction.x*speed*dt);
   const p=controls.getObject().position;
+  // Resolve each axis independently. The old radial push-out could snap the player
+  // between overlapping obstacle circles, which felt like a brief teleport.
+  const blockedAt=(x,z)=>{
+    if(Math.hypot(x,z)>arenaRadius-2)return true;
+    for(const o of obstacles){const minDist=Math.max(1.55,o.r||1.55);if(Math.hypot(x-o.x,z-o.z)<minDist)return true;}
+    return false;
+  };
+  const nextX=p.x+velocity.x;
+  if(!blockedAt(nextX,p.z))p.x=nextX;
+  const nextZ=p.z+velocity.z;
+  if(!blockedAt(p.x,nextZ))p.z=nextZ;
   // Floating supply drops bob in place and are collected by walking close to them.
   for(let i=pickups.length-1;i>=0;i--){
     const item=pickups[i];item.life-=dt;
@@ -628,10 +699,6 @@ function update(dt){
       if(collectPickup(item))pickups.splice(i,1);
     }else if(item.life<=0){scene.remove(item.group);pickups.splice(i,1);}
   }
-  // Clamp to arena and keep the player outside pillars.
-  const dist=Math.hypot(p.x,p.z);
-  if(dist>arenaRadius-2){p.x*= (arenaRadius-2)/dist;p.z*=(arenaRadius-2)/dist;}
-  for(const o of obstacles){const dx=p.x-o.x,dz=p.z-o.z,d=Math.max(.001,Math.hypot(dx,dz)),minDist=Math.max(1.8,o.r||1.8);if(d<minDist){p.x=o.x+dx/d*minDist;p.z=o.z+dz/d*minDist;}}
   // Wraith AI: stalk at range, visibly telegraph, lunge, then recover.
   for(const e of enemies){
     if(e.dead)continue;
@@ -647,7 +714,7 @@ function update(dt){
       if(e.windup<=0){e.state='lunge';e.lunge=.28;}
     } else if(e.state==='lunge'){
       const step=Math.min(dt,e.lunge);
-      g.position.x+=nx*9.2*step;g.position.z+=nz*9.2*step;e.lunge-=dt;
+      g.position.x+=nx*10.5*step;g.position.z+=nz*10.5*step;e.lunge-=dt;
       if(d<2.85){damagePlayer(16);e.state='recover';e.attack=1.15;}
       else if(e.lunge<=0){e.state='recover';e.attack=.8;}
     } else if(e.state==='recover'){
